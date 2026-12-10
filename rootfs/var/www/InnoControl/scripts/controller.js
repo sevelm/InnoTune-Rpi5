@@ -2001,14 +2001,35 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     };
 
     $scope.checkPiUpdate = function () {
-        if ($scope.piUpdate && $scope.piUpdate.state === 'checking') return;
+        if ($scope.piUpdate && ['checking', 'applying'].indexOf($scope.piUpdate.state) >= 0) return;
         $scope.piUpdate = {state: 'checking'};
         $http.get('api/pi_update.php').then(function (response) {
             var result = response.data;
-            $scope.piUpdate = result && ['none', 'current', 'available'].indexOf(result.state) >= 0
-                ? result : {state: 'error'};
+            $scope.piUpdate = result && result.server && result.mobile ? result : {state: 'error'};
         }, function () {
             $scope.piUpdate = {state: 'error'};
+        });
+    };
+
+    $scope.installPiUpdate = function (event) {
+        var offer = $scope.piUpdate;
+        if (!offer || !offer.token || offer.state !== 'available') return;
+        var names = [];
+        if (offer.server.state === 'available') names.push('InnoTune ' + offer.server.latest);
+        if (offer.mobile.state === 'available') names.push('InnoPlayMobile ' + offer.mobile.latest.slice(0, 7));
+        var confirm = $mdDialog.confirm().title('Update installieren?')
+            .textContent(names.join(' und ') + ' jetzt auf diesem Server installieren?')
+            .targetEvent(event).ok('Installieren').cancel('Abbrechen');
+        $mdDialog.show(confirm).then(function () {
+            if ($scope.piUpdate !== offer) return;
+            $scope.piUpdate = {state: 'applying'};
+            $http.post('api/pi_update.php', {}, {headers: {'X-InnoTune-Update': offer.token}})
+                .then(function (response) {
+                    $scope.piUpdate = response.data && response.data.parts ? response.data : {state: 'error'};
+                }, function (response) {
+                    $scope.piUpdate = {state: response.status === 403 ? 'expired' :
+                        (response.status === 409 ? 'busy' : 'error')};
+                });
         });
     };
 

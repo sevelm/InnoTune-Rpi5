@@ -19,7 +19,8 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
     if ($username == "admin" && trim($password) == $syspassword) {
         $_SESSION["logged_in"] = true;
         $_SESSION["username"] = $username;
-        header('Location: ' . "index.php", true, 303);
+        $landing = ($_POST['open_updates'] ?? '') === '1' ? 'index.php#/docs' : 'index.php';
+        header('Location: ' . $landing, true, 303);
         die();
     } else {
         $invalid_data = true;
@@ -72,6 +73,10 @@ if ($_SERVER["REQUEST_METHOD"] == "POST") {
                 <h2 class="mdl-card__title-text unselectable" style="font-size: 28px;">InnoControl</h2>
             </div>
             <form method="post" action="<?php echo htmlspecialchars($_SERVER["PHP_SELF"]); ?>">
+                <input type="hidden" name="open_updates" id="open_updates" value="<?= ($_POST['open_updates'] ?? '') === '1' ? '1' : '0' ?>">
+                <script>
+                    if (window.location.hash === '#/docs') document.getElementById('open_updates').value = '1';
+                </script>
                 <div class="mdl-card__supporting-text">
                     <?php
                     if ($invalid_data) {

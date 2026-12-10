@@ -1,0 +1,1 @@
+www-data ALL=(root) NOPASSWD: /usr/local/lib/innotune/update-mobile.py apply, /usr/local/lib/innotune/update-server.py ""

@@ -6,9 +6,13 @@ Dieses Repository enthält die InnoTune-Software für den Raspberry Pi 5 und ist
 
 ## Updates prüfen
 
-Starte die Updateprüfung in InnoControl. Der Pi vergleicht seine installierte InnoTune-Version mit dem letzten freigegebenen GitHub-Release. Solange die erste Freigabe aussteht, meldet InnoControl, dass kein Update verfügbar ist. Die Installation eines Updates über den Knopf ist für einen späteren Schritt vorgesehen.
+Unter **Dokumente → Auf Updates prüfen** prüft InnoControl zwei Komponenten. Für den Server vergleicht es die installierte Version mit dem letzten stabilen Pi-5-Release. Für die mobile Oberfläche vergleicht es den installierten Stand mit dem aktuellen Commit auf `master` im eigenen InnoPlayMobile-Repository.
 
-Der erste erfasste Stand trägt die Version `0.1.0`. Der Knopf befindet sich unter **Dokumente → Auf Updates prüfen**. Ein Commit auf `main` dient der Entwicklung. Für die Anzeige einer neuen Version wird ein stabiles Release mit einem Tag wie `v0.2.0` veröffentlicht.
+Wenn ein Update verfügbar ist, zeigt **Update installieren** die betroffenen Komponenten zur Bestätigung an. Auch ein reines InnoPlayMobile-Update lässt sich so installieren. Bei lokalen Abweichungen im Skin meldet der Vorgang einen Fehler. Die mobile Oberfläche führt über ihren Menüpunkt **Update** zur selben Prüfung.
+
+Die Adresse `/m/` bleibt für alle Mobile-Versionen gleich. Intern wählt Lyrion beim Aufruf die aktuelle HTML-Datei anhand ihres Inhaltshashes aus. Auch die Skriptadresse von `mf7.js` enthält ihren Inhaltshash, damit der Browser nach der Aktualisierung die richtige Version lädt.
+
+Der erste erfasste Serverstand trägt die Version `0.1.0`. Für Serverupdates wird ein stabiles Release mit Installationspaket veröffentlicht. [Server-Release vorbereiten](docs/server-release.md)
 
 Freigegebene Versionen mit ihren Änderungen findest du unter [https://github.com/sevelm/InnoTune-Rpi5/releases](https://github.com/sevelm/InnoTune-Rpi5/releases).
 
