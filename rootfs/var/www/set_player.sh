@@ -81,7 +81,7 @@ if [[ "$1" -ne "1" ]] && [[ "$1" -ne "2" ]] && [[ "$1" -ne "3" ]]; then
     fi
 
     KNX=$(cat /opt/innotune/settings/knxrun.txt)
-    if [ "$INNOTUNE_KNX_AUTOSTART" = 1 ]; then sudo /var/www/knxrun.sh "$KNX" "upstart"; fi
+    sudo /var/www/knxrun.sh "$KNX" "upstart"
 
     for i in $(seq -f "%02g" 1 10)
     do

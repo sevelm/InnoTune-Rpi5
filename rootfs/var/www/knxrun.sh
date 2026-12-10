@@ -34,20 +34,20 @@ var="$1"
 # if state param doesn't exist, invert current state and use this as input
 if [ "$#" -eq 0 ]; then
     run=$(cat /opt/innotune/settings/knxrun.txt)
-    if [[ "$run" -eq 1 ]]; then
+    if [[ "$run" == 1 ]]; then
         var="0"
     else
         var="1"
     fi
 fi
 
-if [[ "$var" -eq 1 ]]; then
+if [[ "$var" == 1 ]]; then
     # stop and start all knx related processes
     echo "1" > /opt/innotune/settings/knxrun.txt
     killall knxtool
     killall knxlistener.sh
     killall knxcallback.sh
-    systemctl restart knxd
+    systemctl restart knxd.service || exit 1
 
     knxtool groupsocketlisten local: | /var/www/knxlistener.sh 2>&1 /dev/null &
     if [ "$#" -gt 1 ]; then
@@ -60,5 +60,5 @@ else
     killall knxtool
     killall knxlistener.sh
     killall knxcallback.sh
-    systemctl stop knxd
+    systemctl stop knxd.service knxd.socket knxd-net.socket
 fi
