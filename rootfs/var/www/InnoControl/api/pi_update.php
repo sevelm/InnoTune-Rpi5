@@ -1,6 +1,6 @@
 <?php
-const INNOTUNE_RELEASE_API = 'https://api.github.com/repos/sevelm/InnoTune-Rpi5/releases';
-const INNOTUNE_RELEASE_PAGE = 'https://github.com/sevelm/InnoTune-Rpi5/releases/tag/';
+const INNOTUNE_REPO_API = 'https://api.github.com/repos/sevelm/InnoTune-Rpi5';
+const INNOTUNE_VERSION_HISTORY = '/commits?sha=main&path=version.txt&per_page=1';
 const MOBILE_BRANCH_API = 'https://api.github.com/repos/sevelm/InnoPlayMobile/git/ref/heads/master';
 
 function piGithub(string $url): array {
@@ -21,52 +21,41 @@ function piGithub(string $url): array {
     ]);
     $ok = curl_exec($curl);
     $status = curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-    if ($ok === false || !in_array($status, [200, 404], true)) {
+    if ($ok === false || $status !== 200) {
         throw new RuntimeException('GitHub-Abfrage fehlgeschlagen');
     }
     return [$status, json_decode($body, false, 32, JSON_THROW_ON_ERROR)];
 }
 
-function piReleaseVersion(string $value): string {
-    if (!preg_match('/^v?((?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*))$/D', $value, $match)) {
+function piVersionKey(string $value): array {
+    if (!preg_match('/^V\.([0-9]{4})\.([0-9]{2})\.([0-9]{2})-([0-9]{1,9})$/D', $value, $m) ||
+        !checkdate((int)$m[2], (int)$m[3], (int)$m[1])) {
         throw new RuntimeException('Unbekanntes Versionsformat');
     }
-    return $match[1];
+    return [(int)$m[1], (int)$m[2], (int)$m[3], (int)$m[4]];
 }
 
-function piCheckRelease(string $installed, callable $fetch): array {
-    $installed = piReleaseVersion($installed);
-    [$status, $release] = $fetch('/latest');
-    if ($status === 404) {
-        // GitHub also returns 404 for a missing or private repository.
-        [$listStatus, $list] = $fetch('?per_page=1');
-        if ($listStatus !== 200 || !is_array($list)) {
-            throw new RuntimeException('Release-Liste nicht erreichbar');
-        }
-        return ['state' => 'none', 'installed' => $installed];
+function piCheckServer(string $installed, callable $fetch): array {
+    $local = piVersionKey($installed);
+    // The version-file commit freezes the code offered to this device.
+    [$status, $history] = $fetch(INNOTUNE_VERSION_HISTORY);
+    $commit = $history[0]->sha ?? null;
+    if ($status !== 200 || !is_string($commit) || !preg_match('/^[0-9a-f]{40}$/D', $commit)) {
+        throw new RuntimeException('Versionsstand nicht gefunden');
     }
-    if ($status !== 200 || !is_object($release) || ($release->draft ?? null) !== false ||
-        ($release->prerelease ?? null) !== false || !is_string($release->tag_name ?? null)) {
-        throw new RuntimeException('Ungültige Release-Daten');
+    [$status, $file] = $fetch('/contents/version.txt?ref=' . $commit);
+    if ($status !== 200 || ($file->type ?? '') !== 'file' || ($file->path ?? '') !== 'version.txt' ||
+        ($file->encoding ?? '') !== 'base64' || !is_string($file->content ?? null) || strlen($file->content) > 160) {
+        throw new RuntimeException('Versionsdatei nicht gefunden');
     }
-    $latest = piReleaseVersion($release->tag_name);
-    $state = 'current';
-    if (version_compare($latest, $installed, '>')) {
-        $name = "innotune-rpi5_{$latest}_arm64.deb";
-        $assets = array_filter($release->assets ?? [], static function ($asset) use ($name) {
-            return ($asset->name ?? null) === $name;
-        });
-        $asset = count($assets) === 1 ? reset($assets) : null;
-        $ready = ($asset->state ?? '') === 'uploaded' && is_int($asset->size ?? null) &&
-            $asset->size > 0 && $asset->size <= 64 * 1024 * 1024 &&
-            preg_match('/^sha256:[a-f0-9]{64}$/D', $asset->digest ?? '');
-        $state = $ready ? 'available' : 'unavailable';
-    }
+    $contents = base64_decode($file->content, true);
+    if ($contents === false) throw new RuntimeException('Versionsdatei unlesbar');
+    $latest = preg_replace('/\r?\n\z/', '', $contents);
     return [
-        'state' => $state,
+        'state' => piVersionKey($latest) > $local ? 'available' : 'current',
         'installed' => $installed,
         'latest' => $latest,
-        'release_url' => INNOTUNE_RELEASE_PAGE . rawurlencode($release->tag_name),
+        'commit' => $commit,
     ];
 }
 
@@ -82,8 +71,8 @@ function piCheckMobile(string $installed, array $response): array {
 
 function piUpdateStatus(): array {
     try {
-        $version = trim((string) @file_get_contents('/var/www/version.txt'));
-        $server = piCheckRelease($version, static fn ($suffix) => piGithub(INNOTUNE_RELEASE_API . $suffix));
+        $version = preg_replace('/\r?\n\z/', '', (string) @file_get_contents('/var/www/version.txt'));
+        $server = piCheckServer($version, static fn ($suffix) => piGithub(INNOTUNE_REPO_API . $suffix));
     } catch (Throwable $e) {
         $server = ['state' => 'error'];
     }
@@ -95,7 +84,7 @@ function piUpdateStatus(): array {
     }
     $states = [$server['state'], $mobile['state']];
     $state = in_array('available', $states, true) ? 'available'
-        : (in_array('error', $states, true) ? 'error' : ($server['state'] === 'none' ? 'none' : $server['state']));
+        : (in_array('error', $states, true) ? 'error' : 'current');
     return ['state' => $state, 'server' => $server, 'mobile' => $mobile];
 }
 
@@ -124,15 +113,18 @@ function piUpdateRequest(): array {
             session_start();
             if (($_SESSION['logged_in'] ?? false) === true) {
                 $targets = [];
-                foreach (['mobile', 'server'] as $part) {
-                    if ($result[$part]['state'] === 'available') $targets[$part] = $result[$part]['latest'];
+                if ($result['mobile']['state'] === 'available') $targets['mobile'] = $result['mobile']['latest'];
+                if ($result['server']['state'] === 'available') {
+                    $targets['server'] = json_encode([
+                        'commit' => $result['server']['commit'], 'version' => $result['server']['latest']
+                    ], JSON_THROW_ON_ERROR);
                 }
                 if ($targets) {
                     $token = bin2hex(random_bytes(32));
-                    $_SESSION['pi_update_offer'] = ['token' => $token, 'targets' => $targets, 'expires' => time() + 900];
+                    $_SESSION['pi_txt_update_offer'] = ['token' => $token, 'targets' => $targets, 'expires' => time() + 900];
                     $result['token'] = $token;
                 } else {
-                    unset($_SESSION['pi_update_offer']);
+                    unset($_SESSION['pi_txt_update_offer']);
                 }
             }
             session_write_close();
@@ -145,7 +137,7 @@ function piUpdateRequest(): array {
         return ['state' => 'error'];
     }
     session_start();
-    $offer = $_SESSION['pi_update_offer'] ?? null;
+    $offer = $_SESSION['pi_txt_update_offer'] ?? null;
     if (($_SESSION['logged_in'] ?? false) !== true || !$offer || $offer['expires'] < time() ||
         !hash_equals($offer['token'], $_SERVER['HTTP_X_INNOTUNE_UPDATE'] ?? '')) {
         session_write_close();
@@ -158,7 +150,7 @@ function piUpdateRequest(): array {
         http_response_code(409);
         return ['state' => 'busy'];
     }
-    unset($_SESSION['pi_update_offer']);
+    unset($_SESSION['pi_txt_update_offer']);
     session_write_close();
     $parts = [];
     foreach ($offer['targets'] as $part => $target) {

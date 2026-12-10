@@ -4,23 +4,22 @@
 
 Dieses Repository enthält die InnoTune-Software für den Raspberry Pi 5 und ist die Quelle für die Versionsprüfung in InnoControl.
 
-## Updates prüfen
+## Serverupdate veröffentlichen
 
-Unter **Dokumente → Auf Updates prüfen** prüft InnoControl zwei Komponenten. Für den Server vergleicht es die installierte Version mit dem letzten stabilen Pi-5-Release. Für die mobile Oberfläche vergleicht es den installierten Stand mit dem aktuellen Commit auf `master` im eigenen InnoPlayMobile-Repository.
+1. Die geänderten Programmdateien unter [`rootfs/`](rootfs/) auf dem Branch `main` einchecken.
+2. In [`version.txt`](version.txt) im Hauptverzeichnis die Version im Format `V.JJJJ.MM.TT-NNN` eintragen. Für den 10. Dezember 2026 lautet das erste Update `V.2026.12.10-001`, das zweite `V.2026.12.10-002`. Die Versionsdatei zusammen mit den fertigen Programmänderungen oder als letzten Commit auf `main` speichern.
 
-Wenn ein Update verfügbar ist, zeigt **Update installieren** die betroffenen Komponenten zur Bestätigung an. Auch ein reines InnoPlayMobile-Update lässt sich so installieren. Bei lokalen Abweichungen im Skin meldet der Vorgang einen Fehler. Die mobile Oberfläche führt über ihren Menüpunkt **Update** zur selben Prüfung.
+Unter **Dokumente → Auf Updates prüfen** vergleicht InnoControl die veröffentlichte Nummer mit der installierten Version in `/var/www/version.txt`. Bei einer neueren Version zeigt **Update installieren** an, was zur Bestätigung ansteht. Nach erfolgreicher Installation trägt der Pi die neue Versionsnummer selbst ein.
 
-Die Adresse `/m/` bleibt für alle Mobile-Versionen gleich. Intern wählt Lyrion beim Aufruf die aktuelle HTML-Datei anhand ihres Inhaltshashes aus. Auch die Skriptadresse von `mf7.js` enthält ihren Inhaltshash, damit der Browser nach der Aktualisierung die richtige Version lädt.
+Für ein neues Image den Commit ausliefern, der die gewünschte `version.txt` freigegeben hat. Beim Erstellen des Images die Versionsdatei nach `/var/www/version.txt` kopieren. In `/var/lib/innotune/server-update/installed.json` stehen unter `commit` die vollständige Git-Kennung dieses Commits und unter `version` der Text aus der Versionsdatei. Beide Dateien gehören `root:root` und haben die Rechte `0644`. Danach pflegt der Updater beide Angaben.
 
-Der erste erfasste Serverstand trägt die Version `0.1.0`. Für Serverupdates wird ein stabiles Release mit Installationspaket veröffentlicht. [Server-Release vorbereiten](docs/server-release.md)
-
-Freigegebene Versionen mit ihren Änderungen findest du unter [https://github.com/sevelm/InnoTune-Rpi5/releases](https://github.com/sevelm/InnoTune-Rpi5/releases).
+**InnoPlayMobile** verwendet denselben Update-Knopf. Für ein Mobile-Update genügt ein neuer Commit auf `master` im eigenen Repository. Der Pi vergleicht die Commit-Kennung mit dem installierten Skin. [https://github.com/sevelm/InnoPlayMobile](https://github.com/sevelm/InnoPlayMobile)
 
 ## Dateien
 
 Unter [`rootfs/`](rootfs/) sind die Dateien so angeordnet wie auf dem Pi. Beispielsweise entspricht `rootfs/var/www/` dem Verzeichnis `/var/www/` auf dem Gerät. Ein fertiges SD-Karten-Image ist derzeit noch ausständig.
 
-Beim Paketbau sind die Dateirechte ausdrücklich zu setzen. Das NetworkManager-Profil `/etc/NetworkManager/system-connections/innotune-lan-rescue.nmconnection` benötigt `root:root` und `0600`, die sudo-Regel `/etc/sudoers.d/innotune` benötigt `root:root` und `0440`. Git speichert bei regulären Dateien nur das Ausführungsbit. `/etc/default/innotune` enthält die Standardwerte für eine Erstinstallation. Das Updatepaket muss lokale Anpassungen an dieser Datei erhalten.
+Bei der Erstinstallation benötigt das NetworkManager-Profil `/etc/NetworkManager/system-connections/innotune-lan-rescue.nmconnection` den Eigentümer `root:root` und die Rechte `0600`. Für die InnoTune-Regeln unter `/etc/sudoers.d/` gelten `root:root` und `0440`. Git speichert bei regulären Dateien nur das Ausführungsbit. `/etc/default/innotune` enthält die Standardwerte für eine Erstinstallation.
 
 ## Native Helfer bauen
 

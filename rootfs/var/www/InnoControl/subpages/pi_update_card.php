@@ -6,10 +6,8 @@
     <div aria-live="polite">
         <p ng-if="piUpdate.state === 'checking'">InnoTune und InnoPlayMobile werden geprüft …</p>
         <p ng-if="piUpdate.server" ng-switch="piUpdate.server.state"><b>InnoTune:</b>
-            <span ng-switch-when="none">Kein neueres Release veröffentlicht.</span>
             <span ng-switch-when="current">Aktuell.</span>
             <span ng-switch-when="available">Version {{piUpdate.server.latest}} ist verfügbar.</span>
-            <span ng-switch-when="unavailable">Für Version {{piUpdate.server.latest}} fehlt ein installierbares Paket.</span>
             <span ng-switch-when="error">Versionsprüfung fehlgeschlagen.</span>
         </p>
         <p ng-if="piUpdate.mobile" ng-switch="piUpdate.mobile.state"><b>InnoPlayMobile:</b>
