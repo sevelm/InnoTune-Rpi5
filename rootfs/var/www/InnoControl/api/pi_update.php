@@ -88,15 +88,36 @@ function piUpdateStatus(): array {
     return ['state' => $state, 'server' => $server, 'mobile' => $mobile];
 }
 
-function piRunUpdate(string $part, string $target): string {
+function piReadUpdateProgress(): array {
+    if (!isset($_COOKIE[session_name()]) || !session_start(['read_and_close' => true]) ||
+        ($_SESSION['logged_in'] ?? false) !== true) {
+        http_response_code(403);
+        return ['state' => 'expired'];
+    }
+    $progress = $_SESSION['pi_update_progress'] ?? null;
+    if (!$progress || !hash_equals($progress['token'], $_SERVER['HTTP_X_INNOTUNE_UPDATE'] ?? '')) {
+        return ['state' => 'idle'];
+    }
+    unset($progress['token']);
+    return $progress;
+}
+
+function piRunUpdate(string $part, string $target, callable $progress): string {
     $cmd = $part === 'mobile' ? ['/usr/local/lib/innotune/update-mobile.py', 'apply']
                                : ['/usr/local/lib/innotune/update-server.py'];
     $pipes = [];
     $process = proc_open(array_merge(['/usr/bin/sudo', '-n'], $cmd),
-        [['pipe', 'r'], ['pipe', 'w'], ['file', '/dev/null', 'a']], $pipes);
+        [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes);
     if (!is_resource($process)) return 'error';
     fwrite($pipes[0], $target . "\n");
     fclose($pipes[0]);
+    // The helpers reserve stdout for their small, final JSON result.
+    while (($line = fgets($pipes[2])) !== false) {
+        if (preg_match('/^INNOTUNE_PHASE (download|verify|install)\n$/D', $line, $match)) {
+            $progress($match[1]);
+        }
+    }
+    fclose($pipes[2]);
     $output = stream_get_contents($pipes[1]);
     fclose($pipes[1]);
     $code = proc_close($process);
@@ -108,6 +129,7 @@ function piRunUpdate(string $part, string $target): string {
 function piUpdateRequest(): array {
     $method = $_SERVER['REQUEST_METHOD'];
     if ($method === 'GET') {
+        if (isset($_GET['progress'])) return piReadUpdateProgress();
         $result = piUpdateStatus();
         if (isset($_COOKIE[session_name()])) {
             session_start();
@@ -153,8 +175,26 @@ function piUpdateRequest(): array {
     unset($_SESSION['pi_txt_update_offer']);
     session_write_close();
     $parts = [];
+    $phases = ['prepare' => 0, 'download' => 1, 'verify' => 2, 'install' => 3];
+    $total = count($offer['targets']) * count($phases);
     foreach ($offer['targets'] as $part => $target) {
-        $parts[$part] = piRunUpdate($part, $target);
+        $offset = count($parts) * count($phases);
+        $progress = static function (string $phase) use ($offer, $part, $offset, $total, $phases): void {
+            if (!session_start()) return;
+            if (($_SESSION['logged_in'] ?? false) === true) {
+                $_SESSION['pi_update_progress'] = [
+                    'token' => $offer['token'], 'state' => 'applying', 'part' => $part,
+                    'phase' => $phase, 'completed' => $offset + $phases[$phase], 'total' => $total,
+                ];
+            }
+            session_write_close();
+        };
+        $progress('prepare');
+        $parts[$part] = piRunUpdate($part, $target, $progress);
+    }
+    if (session_start()) {
+        unset($_SESSION['pi_update_progress']);
+        session_write_close();
     }
     return ['state' => in_array('error', $parts, true) ? 'incomplete' : 'done', 'parts' => $parts];
 }

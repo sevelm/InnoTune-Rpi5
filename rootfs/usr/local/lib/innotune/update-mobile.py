@@ -167,7 +167,7 @@ def prepare_entry(stage, previous):
     (stage / 'index.html.de').write_bytes(WRAPPER)
 
 
-def transaction(mode, commit, expected, live, state):
+def transaction(mode, commit, expected, live, state, report=lambda phase: None):
     if not OID.fullmatch(commit) or (mode == 'initialize' and not TREE.fullmatch(expected)):
         raise ValueError('Ungültiger Mobile-Versionsstand.')
     if not live.is_dir() or live.is_symlink() or state.is_symlink():
@@ -209,7 +209,9 @@ def transaction(mode, commit, expected, live, state):
                 shutil.copytree(live, stage, symlinks=True)
             else:
                 stage.mkdir()
+                report('download')
                 fetch_snapshot(commit, stage)
+            report('verify')
             prepare(stage)
             prepare_entry(stage, previous)
             after = fingerprint(stage)
@@ -217,6 +219,7 @@ def transaction(mode, commit, expected, live, state):
             # Detect any edit made during the network request or while preparing the skin.
             if fingerprint(live) != before:
                 raise ValueError('InnoPlayMobile wurde während des Updates geändert.')
+            report('install')
             exchange(stage, live)
         return {'state': 'updated', 'commit': commit}
 
@@ -227,7 +230,8 @@ def main(args):
         commit = sys.stdin.buffer.read(42)
         if not re.fullmatch(rb'[0-9a-f]{40}\n?', commit):
             raise ValueError('Bitte zuerst die aktuelle Version prüfen.')
-        return transaction('apply', commit.decode().strip(), '', LIVE, STATE)
+        return transaction('apply', commit.decode().strip(), '', LIVE, STATE,
+                           report=lambda phase: print('INNOTUNE_PHASE', phase, file=sys.stderr, flush=True))
     if len(args) == 3 and args[0] == 'initialize':
         return transaction('initialize', args[1], args[2], LIVE, STATE)
     raise ValueError('Ungültiger Aufruf.')

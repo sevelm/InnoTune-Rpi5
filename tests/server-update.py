@@ -66,16 +66,20 @@ class ServerUpdate(unittest.TestCase):
         p.write_text(content)
         return p
 
-    def update(self, record=None):
-        return up.run(record or self.target, self.root, str(self.source))
+    def update(self, record=None, **options):
+        return up.run(record or self.target, self.root, str(self.source), **options)
 
     def test_released_tree_only_and_retry(self):
         self.file(self.source, 'rootfs/' + self.program, 'new work in progress')
         self.commit()
-        self.assertEqual(self.update()['state'], 'updated')
+        phases = []
+        self.assertEqual(self.update(report=phases.append)['state'], 'updated')
+        self.assertEqual(phases, ['download', 'verify', 'install'])
         p = self.root / self.program
         self.assertEqual((p.read_text(), p.stat().st_mode & 0o777), ('released', 0o755))
-        self.assertEqual(self.update()['state'], 'current')
+        phases.clear()
+        self.assertEqual(self.update(report=phases.append)['state'], 'current')
+        self.assertEqual(phases, [])
         self.assertEqual((self.root / up.VERSION).read_text().strip(), B)
 
     def test_stale_offer(self):

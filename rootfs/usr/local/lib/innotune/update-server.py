@@ -203,7 +203,7 @@ def install(root, state, changes):
         raise
 
 
-def run(wanted, root=Path('/'), source=SOURCE):
+def run(wanted, root=Path('/'), source=SOURCE, report=lambda phase: None):
     import fcntl
     state = root / STATE
     version = root / VERSION
@@ -225,7 +225,9 @@ def run(wanted, root=Path('/'), source=SOURCE):
         check_path(root, cache / 'config')
         if not (cache / 'config').exists():
             git(state, 'init', '--bare', str(cache))
+        report('download')
         git(cache, 'fetch', '--no-tags', '--no-recurse-submodules', source, f'+{MAIN}:{MAIN}')
+        report('verify')
         commit = wanted['commit']
         require(git(cache, 'log', '-1', '--format=%H', MAIN, '--', 'version.txt').decode().strip() == commit,
                 'Der freigegebene Stand hat sich geändert. Bitte erneut prüfen.')
@@ -238,6 +240,7 @@ def run(wanted, root=Path('/'), source=SOURCE):
         changes = difference(cache, local['commit'], commit, root)
         changes[VERSION] = ((wanted['version'] + '\n').encode(), 0o644, blob_id(version.read_bytes()))
         changes[RECORD] = ((json.dumps(wanted) + '\n').encode(), 0o644, blob_id(record.read_bytes()))
+        report('install')
         install(root, state, changes)
         return {'state': 'updated', 'version': wanted['version'], 'commit': commit}
 
@@ -246,7 +249,9 @@ if __name__ == '__main__':
     try:
         require(len(sys.argv) == 1, 'Keine Argumente erlaubt')
         os.umask(0o022)
-        print(json.dumps(run(parse_record(sys.stdin.buffer.read(256)))))
+        wanted = parse_record(sys.stdin.buffer.read(256))
+        result = run(wanted, report=lambda phase: print('INNOTUNE_PHASE', phase, file=sys.stderr, flush=True))
+        print(json.dumps(result))
     except Exception as error:
         print(str(error), file=sys.stderr)
         print('{"state":"error"}')

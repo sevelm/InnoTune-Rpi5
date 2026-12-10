@@ -34,8 +34,8 @@ class MobileUpdate(unittest.TestCase):
     def init(self):
         return mobile.transaction('initialize', A, self.original, self.live, self.state)
 
-    def apply(self):
-        return mobile.transaction('apply', B, '', self.live, self.state)
+    def apply(self, **options):
+        return mobile.transaction('apply', B, '', self.live, self.state, **options)
 
     @staticmethod
     def seed(stage, content):
@@ -52,7 +52,9 @@ class MobileUpdate(unittest.TestCase):
         self.assertEqual((self.state / 'installed.json').resolve(), self.live / mobile.MARKER)
         old = (self.live / mobile.POINTER).read_text()
         with patch.object(mobile, 'fetch_snapshot', lambda _, stage: self.seed(stage, 'new')):
-            self.assertEqual(self.apply()['state'], 'updated')
+            phases = []
+            self.assertEqual(self.apply(report=phases.append)['state'], 'updated')
+            self.assertEqual(phases, ['download', 'verify', 'install'])
         self.assertEqual(self.index.read_bytes(), mobile.WRAPPER)
         self.assertEqual((self.live / 'index.html.de').read_bytes(), mobile.WRAPPER)
         self.assertTrue(self.current_body().startswith('new'))

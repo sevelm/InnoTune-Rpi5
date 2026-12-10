@@ -2001,7 +2001,7 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     };
 
     $scope.checkPiUpdate = function () {
-        if ($scope.piUpdate && ['checking', 'applying'].indexOf($scope.piUpdate.state) >= 0) return;
+        if ($scope.piUpdate && ['checking', 'applying', 'reloading'].indexOf($scope.piUpdate.state) >= 0) return;
         $scope.piUpdate = {state: 'checking'};
         $http.get('api/pi_update.php').then(function (response) {
             var result = response.data;
@@ -2010,6 +2010,36 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
             $scope.piUpdate = {state: 'error'};
         });
     };
+
+    function watchPiUpdateProgress(installing, headers) {
+        var phases = {
+            prepare: 'Update wird vorbereitet …',
+            download: 'Dateien werden heruntergeladen …',
+            verify: 'Dateien werden geprüft …',
+            install: 'Dateien werden installiert …'
+        };
+        var components = {server: 'InnoTune', mobile: 'InnoPlayMobile'};
+        var pending = false;
+        var timer = $interval(function () {
+            if (pending) return;
+            pending = true;
+            $http.get('api/pi_update.php?progress=1', {headers: headers, timeout: 5000})
+                .then(function (response) {
+                    var progress = response.data;
+                    if ($scope.piUpdate !== installing || !progress || progress.state !== 'applying' ||
+                        !phases[progress.phase] || !components[progress.part]) return;
+                    installing.message = components[progress.part] + ' – ' + phases[progress.phase];
+                    installing.progress = progress;
+                }, angular.noop)
+                .finally(function () { pending = false; });
+        }, 600);
+        function stop() {
+            $interval.cancel(timer);
+            removeListener();
+        }
+        var removeListener = $scope.$on('$destroy', stop);
+        return stop;
+    }
 
     $scope.installPiUpdate = function (event) {
         var offer = $scope.piUpdate;
@@ -2022,14 +2052,25 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
             .targetEvent(event).ok('Installieren').cancel('Abbrechen');
         $mdDialog.show(confirm).then(function () {
             if ($scope.piUpdate !== offer) return;
-            $scope.piUpdate = {state: 'applying'};
-            $http.post('api/pi_update.php', {}, {headers: {'X-InnoTune-Update': offer.token}})
+            var installing = {state: 'applying', message: 'Update wird gestartet …'};
+            $scope.piUpdate = installing;
+            var headers = {'X-InnoTune-Update': offer.token};
+            var stopProgress = watchPiUpdateProgress(installing, headers);
+            $http.post('api/pi_update.php', {}, {headers: headers})
                 .then(function (response) {
-                    $scope.piUpdate = response.data && response.data.parts ? response.data : {state: 'error'};
+                    var result = response.data;
+                    if (result && result.parts && result.state === 'done') {
+                        var total = names.length * 4;
+                        $scope.piUpdate = {state: 'reloading', message: 'Update abgeschlossen. Seite wird neu geladen …',
+                            progress: {completed: total, total: total}};
+                        $interval(function () { window.location.reload(); }, 600, 1);
+                    } else {
+                        $scope.piUpdate = result && result.parts ? result : {state: 'error'};
+                    }
                 }, function (response) {
                     $scope.piUpdate = {state: response.status === 403 ? 'expired' :
                         (response.status === 409 ? 'busy' : 'error')};
-                });
+                }).finally(stopProgress);
         });
     };
 

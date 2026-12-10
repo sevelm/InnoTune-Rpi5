@@ -15,7 +15,12 @@
             <span ng-switch-when="available">Update auf {{piUpdate.mobile.latest | limitTo:7}} verfügbar.</span>
             <span ng-switch-when="error">Versionsprüfung fehlgeschlagen.</span>
         </p>
-        <p ng-if="piUpdate.state === 'applying'">Update wird installiert …</p>
+        <div ng-if="piUpdate.state === 'applying' || piUpdate.state === 'reloading'">
+            <p>{{piUpdate.message}} <span ng-if="piUpdate.progress && piUpdate.state === 'applying'">(Schritt {{piUpdate.progress.completed + 1}} von {{piUpdate.progress.total}})</span></p>
+            <progress ng-if="!piUpdate.progress" aria-label="Update-Fortschritt" style="width: 100%"></progress>
+            <progress ng-if="piUpdate.progress" ng-attr-max="{{piUpdate.progress.total}}" ng-attr-value="{{piUpdate.progress.completed}}"
+                      aria-label="Update-Fortschritt" style="width: 100%"></progress>
+        </div>
         <p ng-if="piUpdate.parts.server">InnoTune: {{piUpdate.parts.server === 'error' ? 'Installation fehlgeschlagen. Bitte erneut prüfen.' : 'Aktuell.'}}</p>
         <p ng-if="piUpdate.parts.mobile">InnoPlayMobile: {{piUpdate.parts.mobile === 'error' ? 'Installation fehlgeschlagen. Bitte erneut prüfen.' : 'Aktuell.'}}</p>
         <p ng-if="piUpdate.state === 'expired'">Bitte erneut anmelden und auf Updates prüfen.</p>
@@ -24,7 +29,7 @@
     </div>
 </div>
 <div class="mdl-card__actions mdl-card--border">
-    <button ng-click="checkPiUpdate()" ng-disabled="piUpdate.state === 'checking' || piUpdate.state === 'applying'"
+    <button ng-click="checkPiUpdate()" ng-disabled="piUpdate.state === 'checking' || piUpdate.state === 'applying' || piUpdate.state === 'reloading'"
             class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">Auf Updates prüfen</button>
     <button ng-if="piUpdate.state === 'available' && piUpdate.token" ng-click="installPiUpdate($event)"
             class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">Update installieren</button>

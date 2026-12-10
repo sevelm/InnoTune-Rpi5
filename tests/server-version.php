@@ -54,4 +54,33 @@ try {
     piCheckMobile($sha, [404, null]);
     throw new LogicException('Fehlende Mobile-Referenz übersehen');
 } catch (RuntimeException $expected) {}
+
+// Exercise the inexpensive polling route against a private, disposable session.
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_GET['progress'] = '1';
+if (piUpdateRequest() !== ['state' => 'expired']) throw new LogicException('Anmeldung erforderlich');
+session_save_path(sys_get_temp_dir());
+session_start();
+$_COOKIE[session_name()] = session_id();
+$offer = ['token' => bin2hex(random_bytes(32))];
+$sample = ['state' => 'applying', 'part' => 'server', 'phase' => 'verify', 'completed' => 2, 'total' => 4];
+$_SESSION['logged_in'] = true;
+$_SESSION['pi_txt_update_offer'] = $offer;
+session_write_close();
+try {
+    $_SERVER['HTTP_X_INNOTUNE_UPDATE'] = $offer['token'];
+    if (piUpdateRequest() !== ['state' => 'idle']) throw new LogicException('Vor der Installation');
+    session_start();
+    $_SESSION['pi_update_progress'] = ['token' => $offer['token']] + $sample;
+    session_write_close();
+    $_SERVER['HTTP_X_INNOTUNE_UPDATE'] = 'unrelated';
+    if (piUpdateRequest() !== ['state' => 'idle']) throw new LogicException('Fremder Fortschritt');
+    $_SERVER['HTTP_X_INNOTUNE_UPDATE'] = $offer['token'];
+    if (piUpdateRequest() !== $sample) throw new LogicException('Falscher Fortschritt');
+    if ($_SESSION['pi_txt_update_offer'] !== $offer) throw new LogicException('Angebot beim Abfragen verändert');
+    if (session_status() === PHP_SESSION_ACTIVE) throw new LogicException('Abfrage blockiert Installation');
+} finally {
+    session_start();
+    session_destroy();
+}
 echo "Server- und Mobile-Prüfungen erfolgreich\n";
