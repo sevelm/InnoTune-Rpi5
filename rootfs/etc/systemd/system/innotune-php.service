@@ -1,0 +1,17 @@
+[Unit]
+Description=InnoTune PHP FastCGI runtime
+After=network.target
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+RuntimeDirectory=innotune-php
+RuntimeDirectoryMode=0750
+UMask=0007
+Environment=PHP_FCGI_CHILDREN=4
+Environment=PHP_FCGI_MAX_REQUESTS=10000
+ExecStart=/usr/bin/php-cgi -b /run/innotune-php/php.socket
+Restart=on-failure
+RestartSec=2
+[Install]
+WantedBy=multi-user.target

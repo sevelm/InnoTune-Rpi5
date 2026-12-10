@@ -1,0 +1,13 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides: logitechmediaserver
+# Required-Start: $network
+# Required-Stop: $network
+# Default-Start:
+# Default-Stop:
+# Short-Description: InnoTune compatibility entry for Lyrion Music Server
+### END INIT INFO
+case "$1" in
+  start|stop|restart|reload|status) exec systemctl "$1" lyrionmusicserver.service ;;
+  *) echo "Usage: $0 {start|stop|restart|reload|status}"; exit 1 ;;
+esac

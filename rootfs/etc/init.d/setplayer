@@ -1,0 +1,10 @@
+#!/bin/sh
+### BEGIN INIT INFO
+# Provides: setplayer
+# Required-Start: $network $remote_fs
+# Required-Stop: $network
+# Default-Start: 2 3 4 5
+# Default-Stop: 0 1 6
+# Short-Description: InnoTune player management
+### END INIT INFO
+exec systemctl "$1" innotune-players.service

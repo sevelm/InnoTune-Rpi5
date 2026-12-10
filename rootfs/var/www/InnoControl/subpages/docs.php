@@ -1,0 +1,140 @@
+<div class="demo-card-wide mdl-card mdl-shadow--2dp mdl-cell mdl-cell--12-col">
+    <div class="mdl-card__title">
+        <h2 class="mdl-card__title-text">Download Loxone Vorlagen</h2>
+    </div>
+    <div class="mdl-card__supporting-text">
+        <div class="mdl-grid">
+            <h5 class="mdl-cell mdl-cell--5-col">Loxone Musterprojekt Downloaden</h5>
+            <a style="border-radius: 0;" href="http://www.innotune.at/download" target="_blank"
+               class="mdl-button mdl-button--primary mdl-button--icon mdl-js-button mdl-js-ripple-effect mdl-cell mdl-cell--2-col">Download</a>
+        </div>
+        <div class="mdl-grid">
+            <h5 class="mdl-cell mdl-cell--5-col">Virtuelle Ausgänge</h5>
+            <a style="border-radius: 0;" href="http://www.innotune.at/download" target="_blank"
+               class="mdl-button mdl-button--primary mdl-button--icon mdl-js-button mdl-js-ripple-effect mdl-cell mdl-cell--2-col">Download</a>
+        </div>
+        <div class="mdl-grid">
+            <h5 class="mdl-cell mdl-cell--5-col">InnoTune-Loxone Integrator</h5>
+            <a style="border-radius: 0;" href="http://www.innotune.at/download" target="_blank"
+               class="mdl-button mdl-button--primary mdl-button--icon mdl-js-button mdl-js-ripple-effect mdl-cell mdl-cell--2-col">Download</a>
+        </div>
+    </div>
+</div>
+<div class="demo-card-wide mdl-card mdl-shadow--2dp mdl-cell mdl-cell--6-col">
+    <?php include __DIR__ . '/pi_update_card.php'; ?>
+</div>
+
+<div class="mdl-cell mdl-cell--6-col" style="margin: 0">
+  <div class="demo-card-wide mdl-card mdl-shadow--2dp mdl-cell mdl-cell--12-col">
+      <div class="mdl-card__title">
+          <h2 class="mdl-card__title-text">Sicherung exportieren</h2>
+      </div>
+      <div class="mdl-card__supporting-text">
+          <h5>Einstellungen auf PC Sichern</h5>
+          <br>
+      </div>
+      <div class="mdl-card__actions mdl-card--border">
+          <a href="/scripts/download.php?file=settings"
+             class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">
+              Sichern
+          </a>
+      </div>
+      <div class="mdl-card__menu">
+          <button class="mdl-button mdl-button--icon mdl-js-button mdl-js-ripple-effect">
+              <i class="material-icons">info</i>
+              <md-tooltip md-direction="bottom">
+                  Hier können Sie ein Backup der Einstellungen speichern, damit diese zu<br>
+                  einem späteren Zeitpunkt wieder importiert werden können.<br><br>
+                  Des Weiteren benötigen Sie das Backup für den Loxone-Integrator.
+              </md-tooltip>
+          </button>
+      </div>
+  </div>
+  <div ng-init="isfileuploaded()" class="demo-card-wide mdl-card mdl-shadow--2dp mdl-cell mdl-cell--12-col">
+      <div class="mdl-card__title">
+          <h2 class="mdl-card__title-text">Sicherung importieren</h2>
+      </div>
+      <div class="mdl-card__supporting-text">
+          <h5>Einstellung in InnoTune importieren.</h5>
+          Wichtig! Dateiname: <b>settings.zip</b>
+          <br/>
+          <br>
+          <div class="mdl-card__actions mdl-card--border">
+              <form enctype="multipart/form-data" action="scripts/upload.php?settings_upload" method="POST">
+                  <input type="hidden" name="MAX_FILE_SIZE" value="512000"/>
+                  <label class="mdl-button">
+                      <input name="userfile" id="userfile" type="file" accept="settings.zip" ng-click="settingsupload=1"/>
+                      Settings importieren
+                  </label>
+                  <span id="display-text"></span>
+                  <button id="settings_upload" type="submit" disabled name="settings_upload" value="Wiederherstellen"
+                          class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">Wiederherstellen
+                  </button>
+
+              </form>
+          </div>
+      </div>
+      <div class="mdl-card__menu">
+          <button class="mdl-button mdl-button--icon mdl-js-button mdl-js-ripple-effect">
+              <i class="material-icons">info</i>
+              <md-tooltip md-direction="bottom">
+                  Hier können Sie ein gespeichertes Backup wieder in den Server einspielen.<br>
+                  Danach muss die Audio-Konfiguration neu erzeugt und ein Reboot durchgeführt werden.
+              </md-tooltip>
+          </button>
+      </div>
+  </div>
+</div>
+
+<div class="demo-card-wide mdl-card mdl-shadow--2dp mdl-cell mdl-cell--6-col">
+    <div class="mdl-card__title">
+        <h2 class="mdl-card__title-text">Log</h2>
+    </div>
+    <div class="mdl-card__supporting-text">
+      <div class="mdl-grid">
+          <div class="mdl-cell mdl-cell--12-col">
+              <h5 style="margin-top: 0">Letzten Einträge:</h5>
+              <p>
+                <?php
+                    $out = array();
+                    exec("tail -5 /var/www/checkprocesses.log", $out);
+                    foreach($out as $line) {
+                      echo "$line<br>";
+                    }
+                ?>
+              </p>
+          </div>
+      </div>
+    </div>
+    <div class="mdl-card__menu">
+        <button class="mdl-button mdl-button--icon mdl-js-button mdl-js-ripple-effect">
+            <i class="material-icons">info</i>
+            <md-tooltip md-direction="bottom">
+                Hier sehen Sie die Logs des Servers.<br>
+                Weitere Infos finden Sie auch unter "Meldungen".
+            </md-tooltip>
+        </button>
+    </div>
+    <div class="mdl-card__actions mdl-card--border">
+        <a href="/api/helper.php?logfile"
+           class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">
+            Sichern
+        </a>
+        <a href="/log/"
+           class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">
+            Weitere Logs
+        </a>
+        <button ng-click="resetLogs($event)"
+                class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect"
+                style="color: rgb(255, 54, 47);">
+            Logs löschen
+        </button>
+    </div>
+</div>
+
+<script type="application/javascript">
+    document.getElementById('userfile').onchange = function () {
+        document.getElementById('display-text').textContent = document.getElementById('userfile').value.split(/(\\|\/)/g).pop();
+        document.getElementById('settings_upload').disabled = document.getElementById('userfile').value.split(/(\\|\/)/g).pop().trim() !== "settings.zip";
+    }
+</script>

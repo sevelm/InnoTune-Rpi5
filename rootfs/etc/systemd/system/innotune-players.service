@@ -1,0 +1,15 @@
+[Unit]
+Description=InnoTune legacy player runtime
+After=network-online.target sound.target avahi-daemon.service nqptp.service lyrionmusicserver.service
+Wants=network-online.target avahi-daemon.service nqptp.service lyrionmusicserver.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=/var/www
+ExecStart=/var/www/set_player.sh
+TimeoutStartSec=180
+KillMode=control-group
+
+[Install]
+WantedBy=multi-user.target

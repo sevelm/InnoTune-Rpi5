@@ -1,0 +1,13 @@
+[Unit]
+Description=InnoTune rack sensor, coding and relay control
+After=systemd-modules-load.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/local/lib/innotune/rack.py monitor
+RuntimeDirectory=innotune-rack
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

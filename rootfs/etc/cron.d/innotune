@@ -1,0 +1,10 @@
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+* * * * * root /var/www/checkprocesses.sh >/dev/null 2>&1
+*/30 * * * * root /var/www/check_linein.sh >/dev/null 2>&1
+*/15 * * * * root /var/www/checkcputemp.sh >/dev/null 2>&1
+45 3 * * * root /var/www/archivelogs.sh >/dev/null 2>&1
+*/15 * * * * root /var/www/check_soundcards.sh >/dev/null 2>&1
+*/5 * * * * root /var/www/checklogsize.sh >/dev/null 2>&1
+30 */1 * * * root /var/www/filesizechecker.sh >/dev/null 2>&1
+*/5 * * * * root /var/www/check_xplhub.sh >/dev/null 2>&1

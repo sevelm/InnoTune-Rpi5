@@ -1,0 +1,19 @@
+[connection]
+id=InnoTune LAN-Rettungsadresse
+uuid=388d29f6-822d-4c52-86fe-b9ae17cf01e8
+type=ipvlan
+interface-name=inno-rescue
+autoconnect=true
+
+[ipvlan]
+parent=eth0
+mode=1
+
+[ipv4]
+method=manual
+address1=172.30.250.250/24
+never-default=true
+route-metric=30000
+
+[ipv6]
+method=disabled

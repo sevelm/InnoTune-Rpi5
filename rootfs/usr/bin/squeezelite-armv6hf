@@ -1,0 +1,2 @@
+#!/bin/sh
+exec /usr/bin/squeezelite "$@" -s 127.0.0.1

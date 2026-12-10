@@ -1,0 +1,13 @@
+[Unit]
+Description=InnoTune xPL hub (native ARM64 original source)
+After=network-online.target
+Wants=network-online.target
+[Service]
+Type=simple
+ExecStart=/usr/sbin/xplhub -nodaemon -interface eth0
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=5
+TimeoutStartSec=20
+[Install]
+WantedBy=multi-user.target

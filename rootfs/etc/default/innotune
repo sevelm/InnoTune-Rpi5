@@ -1,0 +1,4 @@
+# Die Racksteuerung auf dem Raspberry Pi 5 übernimmt innotune-rack.service.
+INNOTUNE_GPIO_ENABLED=0
+INNOTUNE_KNX_AUTOSTART=0
+INNOTUNE_LOCAL_LMS=1
