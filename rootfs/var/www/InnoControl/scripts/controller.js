@@ -108,9 +108,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     $scope.mount_dropdown = [];
     $scope.mount_dropdown_selection = {};
 
-    $scope.vpncState = 'Inaktiv';
-    $scope.private_key = '';
-
     $scope.unmountDrive = function() {
         if ($scope.mount_dropdown_selection.path !== undefined &&
             $scope.mount_dropdown_selection.path !== null &&
@@ -161,62 +158,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
             });
         $scope.getMountDropDown();
     }
-
-    $scope.checkVPNConnection = function() {
-        $http.get('api/helper.php?vpn_running')
-            .success(function (data) {
-                if (data !== '') {
-                    data = data.replace("\n", "");
-                    console.log('data: |' + data + '|');
-                    if (data == '0') {
-                        $scope.vpncState = 'Inaktiv';
-                    } else {
-                        $scope.vpncState = 'Aktiv';
-                    }
-                } else {
-                    $scope.vpncState = 'Status kann nicht abgerufen werden!';
-                }
-            })
-    };
-
-    $scope.startVPNConnection = function() {
-        document.getElementById("loadingsymbol").style.display = "block";
-        $http.get('api/helper.php?vpn_connect')
-            .success(function (data) {
-                setTimeout(function() {
-                    $scope.checkVPNConnection();
-                    document.getElementById("loadingsymbol").style.display = "none";
-                }, 2000);
-            })
-            .error(function () {
-                document.getElementById("loadingsymbol").style.display = "none";
-            });
-    };
-
-    $scope.stopVPNConnection = function() {
-        document.getElementById("loadingsymbol").style.display = "block";
-        $http.get('api/helper.php?vpn_disconnect')
-            .success(function (data) {
-                setTimeout(function() {
-                    $scope.checkVPNConnection();
-                    document.getElementById("loadingsymbol").style.display = "none";
-                }, 2000);
-            })
-            .error(function () {
-                document.getElementById("loadingsymbol").style.display = "none";
-            });
-    };
-
-    $scope.savePrivateKey = function() {
-        document.getElementById("loadingsymbol").style.display = "block";
-        $http.get('api/helper.php?vpn_secret_key?key=' + $scope.private_key)
-            .success(function (data) {
-                document.getElementById("loadingsymbol").style.display = "none";
-            })
-            .error(function () {
-                document.getElementById("loadingsymbol").style.display = "none";
-            });
-    };
 
     $scope.checkInternetConnection = function() {
         $http.get('api/helper.php?ping')
@@ -2262,7 +2203,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     $interval($scope.checkLmsStatus, 30000);
     // 60 sec
     $interval($scope.checkInternetConnection, 60000);
-    $interval($scope.checkVPNConnection, 60000);
     $scope.getDevices();
     $scope.getLogPorts();
 });

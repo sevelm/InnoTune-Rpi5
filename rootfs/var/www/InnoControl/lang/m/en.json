@@ -65,11 +65,5 @@
   "output": "Output",
   "select_amp": "Select Amp",
   "select_input": "Select Input",
-  "linein": "Line-In",
-  "grant_access": "Grant access: ",
-  "vpn_title": "Remote Maintenance Access (VPN)",
-  "vpn_state_conn": "State: Connected",
-  "vpn_state_disc": "State: Disconnected",
-  "vpn_state_error": "Unable to display current state!",
-  "vpn_text": "The connection will be established/disconnected. Please wait."
+  "linein": "Line-In"
 }

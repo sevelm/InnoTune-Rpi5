@@ -29,7 +29,7 @@ innotune_card_present() { grep -qx "sndc$1" /proc/asound/card*/id 2>/dev/null; }
 ## fanreg, all airplay instances, all squeezelite instances and all spotify   ##
 ## instances.                                                                 ##
 ## Resets all player state files and creates soft vol controls.               ##
-## Also starts vpn and knx.                                                   ##
+## Also starts KNX.                                                           ##
 ##                                                                            ##
 ##                                 Parameter                                  ##
 ## $1 player type (nothing = all, 1 = airplay, 2 = squeezelite, 3 = spotify)  ##
@@ -73,11 +73,6 @@ if [[ "$1" -ne "1" ]] && [[ "$1" -ne "2" ]] && [[ "$1" -ne "3" ]]; then
     else
         /etc/init.d/logitechmediaserver stop & update-rc.d logitechmediaserver remove & sudo systemctl disable logitechmediaserver.service & sudo systemctl stop logitechmediaserver.service
         START_PORT=11000
-    fi
-
-    VPN=$(cat /opt/innotune/settings/vpn.txt | head -n1 | tail -n1)
-    if [ $VPN == "1" ]; then
-        sudo /var/www/sudoscript.sh vpn_connect &
     fi
 
     KNX=$(cat /opt/innotune/settings/knxrun.txt)

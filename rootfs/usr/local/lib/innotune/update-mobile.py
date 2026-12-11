@@ -24,6 +24,7 @@ from mobile_compat import prepare
 LIVE = Path('/usr/share/squeezeboxserver/HTML/m')
 STATE = Path('/var/lib/innotune/mobile-update')
 MARKER = '.innotune-mobile.json'
+LAYOUT = 3
 BRANCH = 'https://api.github.com/repos/sevelm/InnoPlayMobile/git/ref/heads/master'
 ARCHIVE = 'https://codeload.github.com/sevelm/InnoPlayMobile/tar.gz/'
 OID = re.compile(r'[0-9a-f]{40}')
@@ -191,11 +192,12 @@ def transaction(mode, commit, expected, live, state, report=lambda phase: None):
             local = installed(live)
             if local['tree'] != before:
                 raise ValueError('Der installierte Skin wurde lokal geändert. Update angehalten.')
-            if local.get('layout', 1) not in (1, 2):
+            layout = local.get('layout', 1)
+            if type(layout) is not int or layout not in (1, 2, LAYOUT):
                 raise ValueError('Unbekannter Installationsstand des mobilen Skins.')
-            if local.get('layout') == 2:
+            if layout >= 2:
                 previous = live
-            if local['commit'] == commit and (mode == 'apply' or previous is not None):
+            if local['commit'] == commit and layout == LAYOUT:
                 return {'state': 'current', 'commit': commit}
             if mode == 'initialize' and local['commit'] != commit:
                 raise ValueError('Der Skin wurde bereits mit einer anderen Version initialisiert.')
@@ -205,7 +207,7 @@ def transaction(mode, commit, expected, live, state, report=lambda phase: None):
         # Outside the published HTML tree, on the same filesystem as the live skin.
         with tempfile.TemporaryDirectory(prefix='.innotune-mobile-', dir=live.parent.parent) as temp:
             stage = Path(temp) / 'm'
-            if mode == 'initialize':
+            if mode == 'initialize' and not marker.exists():
                 shutil.copytree(live, stage, symlinks=True)
             else:
                 stage.mkdir()
@@ -215,7 +217,7 @@ def transaction(mode, commit, expected, live, state, report=lambda phase: None):
             prepare(stage)
             prepare_entry(stage, previous)
             after = fingerprint(stage)
-            (stage / MARKER).write_text(json.dumps({'commit': commit, 'tree': after, 'layout': 2}) + '\n')
+            (stage / MARKER).write_text(json.dumps({'commit': commit, 'tree': after, 'layout': LAYOUT}) + '\n')
             # Detect any edit made during the network request or while preparing the skin.
             if fingerprint(live) != before:
                 raise ValueError('InnoPlayMobile wurde während des Updates geändert.')

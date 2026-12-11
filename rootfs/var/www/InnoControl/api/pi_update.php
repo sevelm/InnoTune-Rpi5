@@ -59,14 +59,16 @@ function piCheckServer(string $installed, callable $fetch): array {
     ];
 }
 
-function piCheckMobile(string $installed, array $response): array {
+function piCheckMobile(string $installed, array $response, $layout = 1): array {
     [$status, $ref] = $response;
     $latest = $ref->object->sha ?? null;
-    if ($status !== 200 || ($ref->ref ?? '') !== 'refs/heads/master' || ($ref->object->type ?? '') !== 'commit' ||
+    if (!in_array($layout, [1, 2, 3], true) ||
+        $status !== 200 || ($ref->ref ?? '') !== 'refs/heads/master' || ($ref->object->type ?? '') !== 'commit' ||
         !preg_match('/^[0-9a-f]{40}$/D', $installed) || !is_string($latest) || !preg_match('/^[0-9a-f]{40}$/D', $latest)) {
         throw new RuntimeException('Mobile-Stand ist unbekannt');
     }
-    return ['state' => $latest === $installed ? 'current' : 'available', 'installed' => $installed, 'latest' => $latest];
+    return ['state' => $latest === $installed && $layout === 3 ? 'current' : 'available',
+            'installed' => $installed, 'latest' => $latest, 'refreshLayout' => $latest === $installed && $layout < 3];
 }
 
 function piUpdateStatus(): array {
@@ -78,7 +80,7 @@ function piUpdateStatus(): array {
     }
     try {
         $record = json_decode((string) @file_get_contents('/var/lib/innotune/mobile-update/installed.json'), true, 8, JSON_THROW_ON_ERROR);
-        $mobile = piCheckMobile($record['commit'], piGithub(MOBILE_BRANCH_API));
+        $mobile = piCheckMobile($record['commit'], piGithub(MOBILE_BRANCH_API), $record['layout'] ?? 1);
     } catch (Throwable $e) {
         $mobile = ['state' => 'error'];
     }

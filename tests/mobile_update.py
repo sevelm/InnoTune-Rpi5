@@ -66,9 +66,26 @@ class MobileUpdate(unittest.TestCase):
         self.state.mkdir()
         (self.state / 'installed.json').symlink_to(self.live / mobile.MARKER)
         (self.live / mobile.MARKER).write_text(json.dumps({'commit': A, 'tree': self.original}))
-        self.assertEqual(self.init()['state'], 'updated')
+        with patch.object(mobile, 'fetch_snapshot', side_effect=lambda _, stage: self.seed(stage, 'from source')) as fetch:
+            self.assertEqual(self.init()['state'], 'updated')
+            self.assertEqual(fetch.call_args.args[0], A)
         self.assertEqual(self.init()['state'], 'current')
-        self.assertEqual(mobile.installed(self.live)['layout'], 2)
+        self.assertEqual(mobile.installed(self.live)['layout'], 3)
+
+    def test_apply_refreshes_layout_two_at_the_same_commit(self):
+        self.init()
+        marker = self.live / mobile.MARKER
+        record = mobile.installed(self.live)
+        marker.write_text(json.dumps(dict(record, layout=2)))
+        old_entry = (self.live / mobile.POINTER).read_text()
+        with patch.object(mobile, 'fetch_snapshot', side_effect=lambda _, stage: self.seed(stage, 'from source')) as fetch:
+            self.assertEqual(mobile.transaction('apply', A, '', self.live, self.state)['state'], 'updated')
+            self.assertEqual(mobile.transaction('apply', A, '', self.live, self.state)['state'], 'current')
+            self.assertEqual(fetch.call_count, 1)
+            self.assertEqual(fetch.call_args.args[0], A)
+        self.assertEqual(mobile.installed(self.live)['layout'], 3)
+        self.assertTrue(self.current_body().startswith('from source'))
+        self.assertTrue((self.live / old_entry).read_text().startswith('old'))
 
     def test_localized_upstream_rejected(self):
         self.init()

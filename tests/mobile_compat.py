@@ -22,7 +22,9 @@ if __name__ == '__main__':
         combined = b'\n'.join(first)
         assert b'/#/docs' in combined and b'?reboot' not in combined and b'?update' not in combined
         assert b'InnoTune/master/version.txt' not in combined
-        assert b'/api/helper.php?vpn_running' in combined
+        assert all(term not in first[1] for term in
+                   (b'vpn_title', b'vpn_running', b'vpn_connect', b'vpn_disconnect', b'vpn_checkbox'))
+        assert b'data-langkey="server"' in first[1] and b'data-langkey="more_info"' in first[1]
         # Refuse to replace an unknown future upstream action.
         original = (source / 'mf7.js').read_text(encoding='utf-8')
         (stage / 'mf7.js').write_text(original.replace('//button for updating the server',

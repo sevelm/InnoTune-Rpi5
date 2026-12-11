@@ -12,7 +12,7 @@
         </p>
         <p ng-if="piUpdate.mobile" ng-switch="piUpdate.mobile.state"><b>InnoPlayMobile:</b>
             <span ng-switch-when="current">Aktuell ({{piUpdate.mobile.installed | limitTo:7}}).</span>
-            <span ng-switch-when="available">Update auf {{piUpdate.mobile.latest | limitTo:7}} verfügbar.</span>
+            <span ng-switch-when="available">{{piUpdate.mobile.refreshLayout ? 'Aktualisierung der Handy-Oberfläche für den Raspberry Pi verfügbar.' : 'Update auf ' + (piUpdate.mobile.latest | limitTo:7) + ' verfügbar.'}}</span>
             <span ng-switch-when="error">Versionsprüfung fehlgeschlagen.</span>
         </p>
         <div ng-if="piUpdate.state === 'applying' || piUpdate.state === 'reloading'">

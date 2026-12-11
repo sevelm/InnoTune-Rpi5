@@ -1112,29 +1112,4 @@ if (isset($_GET['journal_info'])) {
     echo str_replace("\n", "<br>", shell_exec("sudo /var/www/sudoscript.sh knxjournal_since \"today\""));
 }
 
-//get vpn state
-if (isset($_GET['vpn_running'])) {
-    echo shell_exec("sudo /var/www/sudoscript.sh vpn_state");
-}
-
-//connect to vpn
-if (isset($_GET['vpn_connect'])) {
-    echo shell_exec("sudo /var/www/sudoscript.sh vpn_connect");
-}
-
-//disconnect from vpn
-if (isset($_GET['vpn_disconnect'])) {
-    echo shell_exec("sudo /var/www/sudoscript.sh vpn_disconnect");
-}
-
-//set vpn secret key
-if (isset($_GET['vpn_secret_key'])) {
-    $key = $_GET['key'];
-    $key = str_replace('"', '', $key);
-    if ($key === '') {
-        http_response_code(400);
-        return;
-    }
-    echo shell_exec("sudo /var/www/sudoscript.sh vpn_secret_key \"$key\"");
-}
 ?>
