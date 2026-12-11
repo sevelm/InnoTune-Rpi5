@@ -35,8 +35,6 @@
 
 a=""
 
-echo "$(date '+%F %T') zone=$1 side=$3 arg=$2 PLAYER_EVENT=$PLAYER_EVENT" >> /tmp/spotifyconnect-events.log
-
 if [ -z "$PLAYER_EVENT" ]; then
     a=$2
 elif [ "$PLAYER_EVENT" = "started" ] || [ "$PLAYER_EVENT" = "start" ] || [ "$PLAYER_EVENT" = "playing" ]; then

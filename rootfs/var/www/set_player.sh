@@ -101,18 +101,16 @@ if [[ "$1" -ne "1" ]] && [[ "$1" -ne "2" ]] && [[ "$1" -ne "3" ]]; then
             SPli=$(cat /opt/innotune/settings/settings_player/dev"$i".txt | head -n12  | tail -n1)
             SPre=$(cat /opt/innotune/settings/settings_player/dev"$i".txt | head -n13 | tail -n1)
 
-            datetime=$(date '+%d-%m-%Y')
-
             if [[ $PLAYER ]] || [[ $PLAYERli"$i" ]] || [[ $PLAYERre"$i" ]]; then
                 # start airplay
                 if [[ $AP ]]; then
-                    shairport-sync -v -w -p $(($PORT_BASE+1)) -a "$PLAYER" --on-start "/var/www/spotifyconnect.sh $i 1" --on-stop "/var/www/spotifyconnect.sh $i 0" -o alsa -- -d airplay"$i" >> /var/www/InnoControl/log/airplay$i-$datetime 2>&1 & echo "$i;" >> /opt/innotune/settings/p_shairplay
+                    systemd-cat -t "innotune-airplay-${i}" -- shairport-sync -w -p $(($PORT_BASE+1)) -a "$PLAYER" --on-start "/var/www/spotifyconnect.sh $i 1" --on-stop "/var/www/spotifyconnect.sh $i 0" -o alsa -- -d airplay"$i" & echo "$i;" >> /opt/innotune/settings/p_shairplay
                 fi
                 if [[ $APli ]]; then
-                    shairport-sync -v -w -p $(($PORT_BASE+2)) -a "$PLAYERli" --on-start "/var/www/spotifyconnect.sh $i 1 li" --on-stop "/var/www/spotifyconnect.sh $i 0 li" -o alsa -- -d airplayli"$i" >> /var/www/InnoControl/log/airplayli$i-$datetime 2>&1 & echo "$i;li" >> /opt/innotune/settings/p_shairplay
+                    systemd-cat -t "innotune-airplay-li${i}" -- shairport-sync -w -p $(($PORT_BASE+2)) -a "$PLAYERli" --on-start "/var/www/spotifyconnect.sh $i 1 li" --on-stop "/var/www/spotifyconnect.sh $i 0 li" -o alsa -- -d airplayli"$i" & echo "$i;li" >> /opt/innotune/settings/p_shairplay
                 fi
                 if [[ $APre ]]; then
-                    shairport-sync -v -w -p $(($PORT_BASE+3)) -a "$PLAYERre" --on-start "/var/www/spotifyconnect.sh $i 1 re" --on-stop "/var/www/spotifyconnect.sh $i 0 re" -o alsa -- -d airplayre"$i" >> /var/www/InnoControl/log/airplayre$i-$datetime 2>&1 & echo "$i;re" >> /opt/innotune/settings/p_shairplay
+                    systemd-cat -t "innotune-airplay-re${i}" -- shairport-sync -w -p $(($PORT_BASE+3)) -a "$PLAYERre" --on-start "/var/www/spotifyconnect.sh $i 1 re" --on-stop "/var/www/spotifyconnect.sh $i 0 re" -o alsa -- -d airplayre"$i" & echo "$i;re" >> /opt/innotune/settings/p_shairplay
                 fi
 
                 # start squeezelite
@@ -128,13 +126,13 @@ if [[ "$1" -ne "1" ]] && [[ "$1" -ne "2" ]] && [[ "$1" -ne "3" ]]; then
 
                 # start spotify
                 if [[ $SP ]]; then
-                    sudo /root/librespot -v --name "$PLAYER" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplay$i --onevent "/var/www/spotifyconnect.sh $i 1" >> /var/www/InnoControl/log/spotify$i-$datetime 2>&1 & echo "$i;" >> /opt/innotune/settings/p_spotify
+                    sudo systemd-cat -t "innotune-spotify-${i}" -- /root/librespot -q --name "$PLAYER" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplay$i --onevent "/var/www/spotifyconnect.sh $i 1" & echo "$i;" >> /opt/innotune/settings/p_spotify
                 fi
                 if [[ $SPli ]]; then
-                    sudo /root/librespot -v --name "$PLAYERli" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplayli$i --onevent "/var/www/spotifyconnect.sh $i 1 li" >> /var/www/InnoControl/log/spotifyli$i-$datetime 2>&1 & echo "$i;li" >> /opt/innotune/settings/p_spotify
+                    sudo systemd-cat -t "innotune-spotify-li${i}" -- /root/librespot -q --name "$PLAYERli" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplayli$i --onevent "/var/www/spotifyconnect.sh $i 1 li" & echo "$i;li" >> /opt/innotune/settings/p_spotify
                 fi
                 if [[ $SPre ]]; then
-                    sudo /root/librespot -v --name "$PLAYERre" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplayre$i --onevent "/var/www/spotifyconnect.sh $i 1 re" >> /var/www/InnoControl/log/spotifyre$i-$datetime 2>&1 & echo "$i;re" >> /opt/innotune/settings/p_spotify
+                    sudo systemd-cat -t "innotune-spotify-re${i}" -- /root/librespot -q --name "$PLAYERre" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplayre$i --onevent "/var/www/spotifyconnect.sh $i 1 re" & echo "$i;re" >> /opt/innotune/settings/p_spotify
                 fi
 
                 # reset state files
@@ -210,19 +208,17 @@ else
             SPli=$(cat /opt/innotune/settings/settings_player/dev"$i".txt | head -n12  | tail -n1)
             SPre=$(cat /opt/innotune/settings/settings_player/dev"$i".txt | head -n13 | tail -n1)
 
-            datetime=$(date '+%d-%m-%Y')
-
             if [[ $PLAYER ]] || [[ $PLAYERli"$i" ]] || [[ $PLAYERre"$i" ]]; then
                 if [[ $1 -eq 1 ]]; then
                     # start airplay
                     if [[ $AP ]]; then
-                        shairport-sync -v -w -p $(($PORT_BASE+1)) -a "$PLAYER" --on-start "/var/www/spotifyconnect.sh $i 1" --on-stop "/var/www/spotifyconnect.sh $i 0" -o alsa -- -d airplay"$i" >> /var/www/InnoControl/log/airplay$i-$datetime 2>&1 & echo "$i;" >> /opt/innotune/settings/p_shairplay
+                        systemd-cat -t "innotune-airplay-${i}" -- shairport-sync -w -p $(($PORT_BASE+1)) -a "$PLAYER" --on-start "/var/www/spotifyconnect.sh $i 1" --on-stop "/var/www/spotifyconnect.sh $i 0" -o alsa -- -d airplay"$i" & echo "$i;" >> /opt/innotune/settings/p_shairplay
                     fi
                     if [[ $APli ]]; then
-                        shairport-sync -v -w -p $(($PORT_BASE+2)) -a "$PLAYERli" --on-start "/var/www/spotifyconnect.sh $i 1 li" --on-stop "/var/www/spotifyconnect.sh $i 0 li" -o alsa -- -d airplayli"$i" >> /var/www/InnoControl/log/airplayli$i-$datetime 2>&1 & echo "$i;li" >> /opt/innotune/settings/p_shairplay
+                        systemd-cat -t "innotune-airplay-li${i}" -- shairport-sync -w -p $(($PORT_BASE+2)) -a "$PLAYERli" --on-start "/var/www/spotifyconnect.sh $i 1 li" --on-stop "/var/www/spotifyconnect.sh $i 0 li" -o alsa -- -d airplayli"$i" & echo "$i;li" >> /opt/innotune/settings/p_shairplay
                     fi
                     if [[ $APre ]]; then
-                        shairport-sync -v -w -p $(($PORT_BASE+3)) -a "$PLAYERre" --on-start "/var/www/spotifyconnect.sh $i 1 re" --on-stop "/var/www/spotifyconnect.sh $i 0 re" -o alsa -- -d airplayre"$i" >> /var/www/InnoControl/log/airplayre$i-$datetime 2>&1 & echo "$i;re" >> /opt/innotune/settings/p_shairplay
+                        systemd-cat -t "innotune-airplay-re${i}" -- shairport-sync -w -p $(($PORT_BASE+3)) -a "$PLAYERre" --on-start "/var/www/spotifyconnect.sh $i 1 re" --on-stop "/var/www/spotifyconnect.sh $i 0 re" -o alsa -- -d airplayre"$i" & echo "$i;re" >> /opt/innotune/settings/p_shairplay
                     fi
                 fi
 
@@ -242,13 +238,13 @@ else
                 if [[ $1 -eq 3 ]]; then
                     # start spotify
                     if [[ $SP ]]; then
-                        sudo /root/librespot -v --name "$PLAYER" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplay$i --onevent "/var/www/spotifyconnect.sh $i 1" >> /var/www/InnoControl/log/spotify$i-$datetime 2>&1 & echo "$i;" >> /opt/innotune/settings/p_spotify
+                        sudo systemd-cat -t "innotune-spotify-${i}" -- /root/librespot -q --name "$PLAYER" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplay$i --onevent "/var/www/spotifyconnect.sh $i 1" & echo "$i;" >> /opt/innotune/settings/p_spotify
                     fi
                     if [[ $SPli ]]; then
-                        sudo /root/librespot -v --name "$PLAYERli" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplayli$i --onevent "/var/www/spotifyconnect.sh $i 1 li" >> /var/www/InnoControl/log/spotifyli$i-$datetime 2>&1 & echo "$i;li" >> /opt/innotune/settings/p_spotify
+                        sudo systemd-cat -t "innotune-spotify-li${i}" -- /root/librespot -q --name "$PLAYERli" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplayli$i --onevent "/var/www/spotifyconnect.sh $i 1 li" & echo "$i;li" >> /opt/innotune/settings/p_spotify
                     fi
                     if [[ $SPre ]]; then
-                        sudo /root/librespot -v --name "$PLAYERre" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplayre$i --onevent "/var/www/spotifyconnect.sh $i 1 re" >> /var/www/InnoControl/log/spotifyre$i-$datetime 2>&1 & echo "$i;re" >> /opt/innotune/settings/p_spotify
+                        sudo systemd-cat -t "innotune-spotify-re${i}" -- /root/librespot -q --name "$PLAYERre" --cache /tmp --bitrate 320 --initial-volume 30 --backend alsa --device airplayre$i --onevent "/var/www/spotifyconnect.sh $i 1 re" & echo "$i;re" >> /opt/innotune/settings/p_spotify
                     fi
                 fi
                 # reset state files
