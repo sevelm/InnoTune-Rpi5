@@ -977,21 +977,20 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
                     }
                 });
             //Equalizer
-            var readVersion = eqReadVersion[id];
-            $http.get('api/helper.php?eq&dev=' + $scope.formatId(id))
-                .success(function (data) {
-                    if (readVersion !== eqReadVersion[id]) return;
-                    if (/^\d{1,3};\d{1,3};\d{1,3}$/.test(data)) {
-                        var arr = data.split(";");
-                        for (var i = 0; i < $scope.devices.length; i++) {
-                            if ($scope.devices[i].id == id) {
-                                $scope.devices[i].eq.low = Math.round(parseInt(arr[0]) / 10);
-                                $scope.devices[i].eq.mid = Math.round(parseInt(arr[1]) / 10);
-                                $scope.devices[i].eq.high = Math.round(parseInt(arr[2]) / 10);
-                            }
+            if (!$scope.eqProfileInvalid(id)) {
+                var readVersion = eqReadVersion[id];
+                $http.get('api/helper.php?eq&dev=' + $scope.formatId(id)).success(function (data) {
+                    if (readVersion !== eqReadVersion[id] || !/^\d{1,3};\d{1,3};\d{1,3}$/.test(data)) return;
+                    var arr = data.split(";");
+                    for (var i = 0; i < $scope.devices.length; i++) {
+                        if ($scope.devices[i].id == id) {
+                            $scope.devices[i].eq.low = Math.round(parseInt(arr[0]) / 10);
+                            $scope.devices[i].eq.mid = Math.round(parseInt(arr[1]) / 10);
+                            $scope.devices[i].eq.high = Math.round(parseInt(arr[2]) / 10);
                         }
                     }
                 });
+            }
             //Line-In Status
             $scope.getLineInStatus();
 
