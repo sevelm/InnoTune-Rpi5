@@ -4,7 +4,7 @@ SRC := rootfs/var/www/src
 OUT := build
 
 HELPERS := playmonitor mpdvolplay ttsvolplay alsa_open sendUDP \
-           mc_sender mc_listener innotune_discovery_broadcaster \
+           mc_sender mc_listener \
            gpio/readCoding gpio/mutecard gpio/fanreg
 TARGETS := $(addprefix $(OUT)/,$(HELPERS))
 
