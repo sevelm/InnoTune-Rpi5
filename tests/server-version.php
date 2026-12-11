@@ -48,16 +48,8 @@ expectServer('error', '0.1.0', $history, $file($local), $sha);
 
 $ref = [200, (object)['ref' => 'refs/heads/master', 'object' => (object)['type' => 'commit', 'sha' => $sha]]];
 foreach ([$sha => 'current', str_repeat('f', 40) => 'available'] as $installed => $expected) {
-    if (piCheckMobile($installed, $ref, 3)['state'] !== $expected) throw new LogicException('Mobile-Prüfung');
+    if (piCheckMobile($installed, $ref)['state'] !== $expected) throw new LogicException('Mobile-Prüfung');
 }
-foreach ([1, 2] as $previousLayout) {
-    $mobile = piCheckMobile($sha, $ref, $previousLayout);
-    if ($mobile['state'] !== 'available' || !$mobile['refreshLayout']) throw new LogicException('Mobile-Layoutaktualisierung fehlt');
-}
-try {
-    piCheckMobile($sha, $ref, 4);
-    throw new LogicException('Unbekanntes Mobile-Layout akzeptiert');
-} catch (RuntimeException $expected) {}
 try {
     piCheckMobile($sha, [404, null]);
     throw new LogicException('Fehlende Mobile-Referenz übersehen');

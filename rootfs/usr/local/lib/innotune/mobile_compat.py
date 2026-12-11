@@ -1,4 +1,4 @@
-"""Adapt the InnoPlayMobile settings page to the services available on the Pi."""
+"""Connect the upstream InnoPlayMobile settings button to the Pi's shared update page."""
 import hashlib
 import os
 from pathlib import Path
@@ -34,7 +34,7 @@ def replace_block(text, start, end, digest, replacement):
 
 
 def prepare(directory: Path) -> None:
-    """Prepare the update link and remove legacy remote maintenance from the staged skin."""
+    """Adapt only the legacy update controls in a private, staged copy of the skin."""
     html_file = directory / 'index.html'
     js_file = directory / 'mf7.js'
     html = html_file.read_text(encoding='utf-8')
@@ -62,7 +62,7 @@ def prepare(directory: Path) -> None:
                 '                   <button type="button" id="updatelink" class="button text-color-white op" data-langkey="update">Update</button>' +
                 '               </li>' +
 ''')
-        js = replace_block(js, '                    //shows available server version', '                    //loads the vpn state',
+        js = replace_block(js, '                    //shows available server version', '                    //button for updating the server',
                            '440f77ebb949ca828c670160892e02729425010a4e18cf2f59f0d257fd0fa432', '')
         js = replace_block(
             js, '                    //button for updating the server', '\n                }\n            }\n        },\n',
@@ -78,16 +78,6 @@ def prepare(directory: Path) -> None:
                             })
                             .fail(function () { app.dialog.alert(langDocument['update_error_text']); });
                     });""")
-    # Layout 2 already has the Pi update link, immediately after the VPN handler.
-    if 'data-langkey="vpn_title"' in js:
-        divider = '''                '               <li class="item-divider" data-langkey="'''
-        js = replace_block(js, divider + 'vpn_title"', divider + 'more_info"',
-                           'a43f1f72b17952f56e743a9acd01deb5aba9eab378d54790efbf2ad472a30fdc', '')
-        js = replace_block(js, '                    //loads the vpn state',
-                           """                    $('#updatelink').off('click.innotuneUpdate')""",
-                           'c33e7386e2cd3fe7e2e886c53824c72337cefd44602a6dfd6fbc6c1d12a9a43b', '')
-    if re.search(r'\b(?:vpn_(?:running|connect|disconnect|checkbox|state|title)|grant_access)\b', js):
-        raise ValueError('Die Fernwartungsfunktion des neuen InnoPlayMobile-Skins muss geprüft werden.')
     if ('/InnoTune/master/version.txt' in html + js or '?update' in js or '?reboot' in js
             or '/#/docs' not in js or '&amp;innotune=1' not in html):
         raise ValueError('Die Update-Verweise des Skins müssen geprüft werden.')
