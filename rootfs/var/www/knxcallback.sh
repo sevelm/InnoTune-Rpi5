@@ -67,6 +67,7 @@ while read line ; do
         # if a callback is found, send the knx message
         if [[ -n "$callback" ]]; then
             IFS='|' read -ra cba <<< "$callback"
+            [[ -n "${cba[1]}" ]] || continue
             echo "[$sd] knxtool on ip: ${cba[1]} ($line)" >> /var/log/knxcallback
             knxtool on ip: "${cba[1]}"
         fi
@@ -80,6 +81,7 @@ while read line ; do
         # if a callback is found, send the knx message
         if [[ -n "$callback" ]]; then
             IFS='|' read -ra cba <<< "$callback"
+            [[ -n "${cba[1]}" ]] || continue
             echo "[$sd] knxtool off ip: ${cba[1]} ($line)" >> /var/log/knxcallback
             knxtool off ip: "${cba[1]}"
         fi
@@ -93,6 +95,7 @@ while read line ; do
         # if a callback is found, send the knx message
         if [[ -n "$callback" ]]; then
             IFS='|' read -ra cba <<< "$callback"
+            [[ -n "${cba[1]}" ]] || continue
             if [[ "${array[3]}" = "1" ]]; then
                 echo "[$sd] knxtool off ip: ${cba[1]} ($line)" >> /var/log/knxcallback
                 knxtool off ip: "${cba[1]}"
@@ -110,11 +113,12 @@ while read line ; do
 
         # if a callback is found, send the knx message
         if [[ -n "$callback" ]]; then
+            IFS='|' read -ra cba <<< "$callback"
+            [[ -n "${cba[2]}" ]] || continue
             # scale 0-100 to 0-256
             vol_dec=$(echo "${array[4]}*255/100" | bc)
             # convert dec to hex
             vol=$(printf "%x\n" "$vol_dec")
-            IFS='|' read -ra cba <<< "$callback"
             echo "[$sd] knxtool write ip: ${cba[2]} $vol" >> /var/log/knxcallback
             knxtool write ip: "${cba[2]}" "$vol"
         fi
