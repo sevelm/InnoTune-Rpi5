@@ -26,15 +26,13 @@ ARCHIVE_LIMIT = 128 * 1024 * 1024
 CONTENT_LIMIT = 256 * 1024 * 1024
 FILE_LIMIT = 8192
 RESERVE = 16 * 1024 * 1024
-SOURCES = ('mpd', 'squeeze', 'airplay', 'LineIn')
-VOLUME_STATE = 'var/lib/innotune/restore-volumes.json'
 USB = {'mapping.txt', 'mapping_current.txt', '80-usb-audio-id.rules', '90-usb-audio-log-remove.rules'}
 LIST_TYPES = {'.m3u', '.m3u8'}
 SOUND_TYPES = set('.wav .wave .mp3 .flac .ogg .oga .opus .aac .m4a .aif .aiff .alac .wma .ape .mpc .wv .dsf .dff .mka .mp4 .ac3 .amr .au .snd .spx .tta .mod .s3m .xm .it'.split())
 SETTINGS = set(('all_lms_players.txt knx.txt knxcallbacks knxcmd.txt knxdefaultradios.txt knxradios.txt '
                 'knxrun.txt lmswa.txt logitechmediaserver.txt logports mpdvolplay.txt netmount.txt '
                 'network.txt password.txt sendmail_data.txt udp.txt upnpbridge.xml web_settings.txt wlan.txt '
-                'wpa_supplicant.conf gpio/fan_options voiceoutput/voiceoutputvol.txt voiceoutput/voicersskey.txt').split())
+                'wpa_supplicant.conf gpio/fan_options voiceoutput/voicersskey.txt').split())
 
 
 def require(condition, message):
@@ -43,9 +41,11 @@ def require(condition, message):
 
 
 def setting(name):
+    # Mixer/EQ and announcement levels belong to the target device.
+    # Per-playlist volume settings are part of mpdvolplay.txt.
     return name in SETTINGS or name in USB or re.fullmatch(
-        r'(?:knxcurrentradio(?:\d\d)?\.txt|settings_player/(?:dev\d\d\.txt|eq/[\w.-]+\.bin|'
-        r'oac/oac[\w.-]*|[\w.-]+\.conf)|status_vol_equal/dev\d\d\.txt)', name) is not None
+        r'(?:knxcurrentradio(?:\d\d)?\.txt|settings_player/(?:dev\d\d\.txt|'
+        r'oac/oac[\w.-]*|[\w.-]+\.conf))', name) is not None
 
 
 def safe_name(name):
@@ -176,67 +176,6 @@ def inventory(root):
     return extra
 
 
-def read_mixer_levels(root, card):
-    """Read all simple mixer controls on this card in one call; never open a PCM."""
-    if root != Path('/'):
-        return {}
-    try:
-        result = subprocess.run(['/usr/bin/amixer', '-c', card, 'scontents'],
-                                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                                env={'LC_ALL': 'C', 'PATH': '/usr/bin:/bin'}, timeout=3)
-    except (OSError, subprocess.TimeoutExpired):
-        return {}
-    if result.returncode:
-        return {}
-    levels = {}
-    for block in result.stdout.split(b"Simple mixer control '")[1:]:
-        name, sep, channels = block.partition(b"',0\n")
-        if not sep:
-            continue
-        # A zone slider stores one stereo value. The UI reads the left channel.
-        match = re.search(br'^[ \t]*(?:Front Left|Mono):[^\n]*?\[([0-9]{1,3})%\]', channels, re.M)
-        if match and int(match[1]) <= 100:
-            levels[name.decode('ascii', 'replace')] = int(match[1])
-    return levels
-
-
-def export_volumes(root, settings, read_file):
-    pending = read_pending_volumes(root)
-    extra = {}
-    for number in range(1, 11):
-        zone = '{:02d}'.format(number)
-        card = 'sndc' + zone
-        profile = settings / 'settings_player' / ('dev' + zone + '.txt')
-        existing_chain(profile, root)
-        levels = {}
-        if profile.is_file() and (root / 'proc/asound' / card / 'id').is_file():
-            mode = read_file(profile, 8 * 1024 * 1024).partition(b'\n')[0].strip()
-            if mode in (b'1', b'2'):
-                actual = read_mixer_levels(root, card)
-                for source in SOURCES:
-                    control = mixer_controls(zone, source, mode.decode('ascii'))[0]
-                    if control in actual:
-                        levels[source] = actual[control]
-        # A disconnected card or pending restore can still have an explicit setting.
-        levels.update(pending.get(zone, {}))
-        if not levels:
-            continue
-        name = 'status_vol_equal/dev' + zone + '.txt'
-        path = settings / name
-        existing_chain(path, root)
-        cached = read_file(path, 8 * 1024 * 1024).splitlines() if path.is_file() else []
-        values = []
-        for i, source in enumerate(SOURCES):
-            field = cached[i].strip() if i < len(cached) else b''
-            if source in levels:
-                field = str(levels[source]).encode('ascii')
-            elif not re.fullmatch(br'[0-9]{1,3}', field) or int(field) > 100:
-                field = b''
-            values.append(field)
-        extra[name] = b'\n'.join(values) + b'\n\n'
-    return extra
-
-
 def export_backup(root, stream):
     root = Path(root)
     settings, playlists, music = layout(root)
@@ -266,7 +205,6 @@ def export_backup(root, stream):
                 return data
 
         extra = inventory(root)
-        extra.update(export_volumes(root, settings, read_file))
         for directory, _, filenames in os.walk(str(settings)):
             for name in sorted(filenames):
                 p = Path(directory) / name
@@ -363,121 +301,6 @@ def usb_rules(mapping, board):
             '90-usb-audio-log-remove.rules': ('\n'.join(remove) + '\n').encode()}
 
 
-def volume_values(data):
-    rows = data.decode('ascii').splitlines()
-    require(not any(row.strip() for row in rows[len(SOURCES):]), 'Zu viele Quellenpegel')
-    values = {}
-    for source, row in zip(SOURCES, rows):
-        row = row.strip()
-        if row:
-            require(re.fullmatch(r'[0-9]{1,3}', row) and int(row) <= 100,
-                    'Ungültiger Quellenpegel (0–100 erwartet)')
-            values[source] = int(row)
-    return values
-
-
-def read_pending_volumes(root):
-    path = root / VOLUME_STATE
-    return json.loads(path.read_text(encoding='ascii')) if path.exists() else {}
-
-
-def mixer_controls(zone, source, mode):
-    suffixes = {'1': ('',), '2': ('li', 're')}.get(mode, ())
-    return ['{}{}_{}'.format(source, side, zone) for side in suffixes]
-
-
-def volume_command(command, **kwargs):
-    try:
-        return subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                              stderr=subprocess.DEVNULL, timeout=5, **kwargs).returncode == 0
-    except (OSError, subprocess.TimeoutExpired):
-        return False
-
-
-def set_mixer_volume(card, control, percentage):
-    amixer = ['/usr/bin/amixer', '-q', '-c', card, 'sset', control, '{}%'.format(percentage)]
-    if volume_command(amixer):
-        return True
-    # Source softvols are created on first open. Use the same defaults as the
-    # zone templates but send samples to ALSA's null device, never to the rack.
-    config = ('</usr/share/alsa/alsa.conf>\n'
-              'pcm.restore_source { type softvol slave.pcm "null" '
-              'control { card "%s" name "%s" } }\n' % (card, control))
-    with tempfile.NamedTemporaryFile(mode='w') as f:
-        f.write(config)
-        f.flush()
-        opened = volume_command(['/usr/bin/aplay', '-q', '-D', 'restore_source', '-t', 'raw',
-                                 '-f', 'S16_LE', '-r', '44100', '-c', '2', '/dev/null'],
-                                env=dict(os.environ, ALSA_CONFIG_PATH=f.name))
-    return opened and volume_command(amixer)
-
-
-def store_mixer_volumes(card):
-    return volume_command(['/usr/sbin/alsactl', 'store', card])
-
-
-def apply_pending_volumes(root):
-    """Apply each imported source once, after its zone is available."""
-    root = Path(root)
-    pending = read_pending_volumes(root)
-    if not pending:
-        return {}
-    settings = root / 'opt/innotune/settings'
-    mappings = {}
-    mapping_file = settings / 'mapping.txt'
-    if mapping_file.exists():
-        mappings = dict(line.split(';', 1) for line in mapping_file.read_text().splitlines() if ';' in line)
-    changed = False
-    for zone, values in list(pending.items()):
-        require(re.fullmatch(r'0[1-9]|10', zone) and isinstance(values, dict),
-                'Ungültige Zone für die Pegelwiederherstellung')
-        card = 'sndc' + zone
-        alias = root / 'proc/asound' / card
-        profile = settings / 'settings_player' / ('dev' + zone + '.txt')
-        if not alias.is_dir() or not profile.is_file():
-            continue
-        if card in mappings:
-            # A USB mapping imported from another rack may still require a
-            # reboot for udev to assign its new names to the physical cards.
-            number = alias.resolve().name
-            device = (root / 'sys/class/sound' / number).resolve()
-            if not re.fullmatch(r'card[0-9]+', number) or device != root / 'sys' / (
-                    mappings[card] + number[4:]).lstrip('/'):
-                continue
-        with profile.open() as f:
-            mode = f.readline().strip()
-        if mode not in ('1', '2'):
-            continue
-        done = []
-        for source, value in values.items():
-            require(source in SOURCES and type(value) is int and 0 <= value <= 100,
-                    'Ungültiger gespeicherter Quellenpegel')
-            if all(set_mixer_volume(card, control, value) for control in mixer_controls(zone, source, mode)):
-                done.append(source)
-        if done and store_mixer_volumes(card):
-            for source in done:
-                del values[source]
-            if not values:
-                del pending[zone]
-            changed = True
-    path = root / VOLUME_STATE
-    if changed:
-        if pending:
-            with tempfile.NamedTemporaryFile(dir=str(path.parent), mode='w', delete=False) as f:
-                try:
-                    json.dump(pending, f)
-                    f.flush()
-                    os.fsync(f.fileno())
-                    f.close()
-                    os.replace(f.name, str(path))
-                finally:
-                    if os.path.exists(f.name):
-                        os.unlink(f.name)
-        else:
-            path.unlink()
-    return pending
-
-
 def plans(archive, entries, root):
     settings, playlists, music = layout(root)
     points = mounts(root)
@@ -495,7 +318,6 @@ def plans(archive, entries, root):
     requested = set()
     list_names = set()
     result = {}
-    volumes = {}
 
     def put(path, data, role):
         require(path not in result, 'Mehrdeutiges Sicherungsziel')
@@ -539,16 +361,7 @@ def plans(archive, entries, root):
         elif n.startswith(PREFIX):
             raise ValueError('Unbekannter Archivbereich')
         elif setting(n) and n not in USB:
-            volume_file = re.fullmatch(r'status_vol_equal/dev(0[1-9]|10)\.txt', n)
-            if volume_file:
-                require(info.file_size <= 1024, 'Ungültige Größe der Quellenpegel')
-                values = volume_values(archive.read(info))
-                if values:
-                    volumes[volume_file.group(1)] = values
             put(settings / n, info, 'settings')
-    volume_state = root / VOLUME_STATE
-    if volumes or volume_state.exists():
-        put(volume_state, json.dumps(volumes).encode() if volumes else None, 'system')
     if manifest:
         require(all(n[len(MEDIA):] in requested for n in entries if n.startswith(MEDIA)), 'Unbenutzte Audiodatei im Archiv')
         for path in list_files(playlists):
@@ -660,14 +473,11 @@ def restore_backup(root, stream):
 
 def main():
     import fcntl
-    require(sys.argv[1:] in (['export'], ['restore'], ['apply-volumes']), 'Unbekannter Sicherungsbefehl')
+    require(sys.argv[1:] in (['export'], ['restore']), 'Unbekannter Sicherungsbefehl')
     os.umask(0o077)
     with os.fdopen(os.open('/run/lock/innotune-settings-backup.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), 'r+b') as lock:
         require(os.fstat(lock.fileno()).st_uid == 0 and stat.S_ISREG(os.fstat(lock.fileno()).st_mode), 'Ungültige Sperrdatei')
-        # A player/audio restart can overlap an upload or export. Wait for its
-        # committed state before applying, including when another hook won the race.
-        flags = fcntl.LOCK_EX if sys.argv[1] == 'apply-volumes' else fcntl.LOCK_EX | fcntl.LOCK_NB
-        fcntl.flock(lock, flags)
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         if sys.argv[1] == 'export':
             # The PHP endpoint provides a private seekable file on stdout.
             if sys.stdout.buffer.seekable():
@@ -676,7 +486,7 @@ def main():
                 export_backup(Path('/'), staging)
                 staging.seek(0)
                 shutil.copyfileobj(staging, sys.stdout.buffer)
-        elif sys.argv[1] == 'restore':
+        else:
             if sys.stdin.buffer.seekable():
                 manifest = restore_backup(Path('/'), sys.stdin.buffer)
             else:
@@ -692,11 +502,6 @@ def main():
                                    stderr=subprocess.DEVNULL, timeout=5)
                 except (OSError, subprocess.TimeoutExpired):
                     pass  # The files are already committed; MPD may be disabled.
-        if sys.argv[1] != 'export':
-            pending = apply_pending_volumes(Path('/'))
-            if pending:
-                print('Quellenpegel für Zone(n) {} zur Anwendung vorgemerkt.'.format(', '.join(sorted(pending))),
-                      file=sys.stderr)
 
 
 if __name__ == '__main__':

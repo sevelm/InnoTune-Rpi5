@@ -62,6 +62,11 @@ if (!isset($_SESSION["logged_in"]) && empty($_SESSION["logged_in"])) {
     <link rel="stylesheet" href="css/angular-material.min.css" type="text/css">
     <link rel="stylesheet" href="css/ie_only_main.css" type="text/css">
     <style>
+        #updatesummaryanchor.has-warning,
+        #updatesummaryanchor.has-warning .material-icons {
+            color: #ff362f !important;
+        }
+
         input:-webkit-autofill {
             -webkit-box-shadow: 0 0 0 1000px white inset !important;
         }
@@ -177,14 +182,7 @@ if (!isset($_SESSION["logged_in"]) && empty($_SESSION["logged_in"])) {
                         class="mdl-color-text--blue-grey-400 material-icons"
                         role="presentation">system_update_alt</i>Dokumente</a>
             <a id="updatesummaryanchor" name="routeanchors" class="mdl-navigation__link" href="#updatesummary"
-               ng-if="lmsstate != 'ok'" style="color:#ff362f">
-                <i class="mdl-color-text--blue-grey-400 material-icons"
-                   role="presentation"
-                   style="color:#ff362f !important">feedback</i>
-                Meldungen
-            </a>
-            <a id="updatesummaryanchor" name="routeanchors" class="mdl-navigation__link" href="#updatesummary"
-               ng-if="lmsstate == 'ok'">
+               ng-class="{'has-warning': lmsstate != 'ok' || invalidEqZones.length || eqStatusUnavailable}">
                 <i class="mdl-color-text--blue-grey-400 material-icons"
                    role="presentation">feedback</i>
                 Meldungen

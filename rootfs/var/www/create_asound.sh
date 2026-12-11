@@ -107,10 +107,6 @@ killall aplay
 /usr/bin/python3 /usr/local/lib/innotune/sync-mpd-outputs.py --apply || exit $?
 systemctl try-restart mpd.service || exit $?
 
-if [ -f /var/lib/innotune/restore-volumes.json ]; then
-    /usr/bin/python3 -I /var/www/innotune_backup.py apply-volumes || exit $?
-fi
-
 echo "config finished" > /opt/innotune/settings/updatestatus.txt
 
 exit 0

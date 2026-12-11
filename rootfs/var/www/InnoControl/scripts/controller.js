@@ -55,6 +55,10 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     $scope.editMacs = false;
     $scope.ituneslib = {};
     $scope.lmsstate = "ok";
+    $scope.invalidEqZones = [];
+    $scope.eqResets = {};
+    var eqStatusRequest = 0;
+    var eqReadVersion = {};
     $scope.collapseLL = false;
     $scope.logports = false;
     $scope.logportsRunning = false;
@@ -698,6 +702,37 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
           });
     };
 
+    $scope.checkEqStatus = function () {
+        var request = ++eqStatusRequest;
+        $http.get('api/equalizer.php').then(function (response) {
+            if (request !== eqStatusRequest) return;
+            if (response.data && Array.isArray(response.data.invalid)) {
+                $scope.invalidEqZones = response.data.invalid;
+                $scope.eqStatusUnavailable = false;
+            } else {
+                $scope.eqStatusUnavailable = true;
+            }
+        }, function () {
+            if (request === eqStatusRequest) $scope.eqStatusUnavailable = true;
+        });
+    };
+
+    $scope.eqProfileInvalid = function (id) {
+        return $scope.invalidEqZones.indexOf(String($scope.formatId(id))) !== -1;
+    };
+
+    $scope.eqZoneLabel = function (zone) {
+        var label = 'InnoAmp ' + zone;
+        for (var i = 0; i < $scope.devices.length; i++) {
+            var device = $scope.devices[i];
+            if (device.id !== Number(zone)) continue;
+            var name = device.betrieb === 'geteilterbetrieb' ?
+                [device.nameL, device.nameR].filter(Boolean).join(' / ') : device.name;
+            if (name && name !== label) return label + ' (' + name + ')';
+        }
+        return label;
+    };
+
     $scope.formatId = function (id) {
         if (id != 10) {
             id = '0' + id;
@@ -942,10 +977,12 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
                     }
                 });
             //Equalizer
+            var readVersion = eqReadVersion[id];
             $http.get('api/helper.php?eq&dev=' + $scope.formatId(id))
                 .success(function (data) {
-                    var arr = data.split(";");
-                    if (data != 0) {
+                    if (readVersion !== eqReadVersion[id]) return;
+                    if (/^\d{1,3};\d{1,3};\d{1,3}$/.test(data)) {
+                        var arr = data.split(";");
                         for (var i = 0; i < $scope.devices.length; i++) {
                             if ($scope.devices[i].id == id) {
                                 $scope.devices[i].eq.low = Math.round(parseInt(arr[0]) / 10);
@@ -1113,15 +1150,27 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     }
 
     $scope.resetEqSettings = function () {
-        var value = 66;
-        var id = $scope.formatId($scope.selectedDevice.id);
-        $http.get('api/helper.php?eq_set&dev=' + id + '&freq=low&value=' + value);
-        $http.get('api/helper.php?eq_set&dev=' + id + '&freq=mid&value=' + value);
-        $http.get('api/helper.php?eq_set&dev=' + id + '&freq=high&value=' + value);
-        $scope.selectedDevice.eq.low = 7;
-        $scope.selectedDevice.eq.mid = 7;
-        $scope.selectedDevice.eq.high = 7;
-    }
+        var device = $scope.selectedDevice;
+        if (!device || ($scope.eqResets[device.id] && $scope.eqResets[device.id].pending)) return;
+        var zone = String($scope.formatId(device.id));
+        var feedback = $scope.eqResets[device.id] = {pending: true};
+        eqReadVersion[device.id] = (eqReadVersion[device.id] || 0) + 1;
+        var failure = 'Der Equalizer für Zone ' + zone + ' konnte nicht zurückgesetzt werden.';
+        $http.post('api/equalizer.php', {zone: zone}).then(function (response) {
+            if (!response.data || response.data.ok !== true) {
+                feedback.message = failure;
+                return;
+            }
+            eqReadVersion[device.id]++;
+            device.eq = {low: 7, mid: 7, high: 7};
+            feedback.message = 'Der Equalizer für Zone ' + zone + ' wurde zurückgesetzt.';
+        }, function (response) {
+            feedback.message = (response.data && response.data.error) || failure;
+        }).finally(function () {
+            feedback.pending = false;
+            $scope.checkEqStatus();
+        });
+    };
 
     /**
      * Shows the Reboot Toast an REBOOT Button
@@ -2191,6 +2240,7 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     $scope.getUpdateRunning();
     $scope.readSystemStates();
     $scope.checkInternetConnection();
+    $scope.checkEqStatus();
     // 4 sec
     $interval($scope.getSysInfo, 4000);
     // 5 sec
@@ -2203,6 +2253,7 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     $interval($scope.checkLmsStatus, 30000);
     // 60 sec
     $interval($scope.checkInternetConnection, 60000);
+    $interval($scope.checkEqStatus, 60000);
     $scope.getDevices();
     $scope.getLogPorts();
 });

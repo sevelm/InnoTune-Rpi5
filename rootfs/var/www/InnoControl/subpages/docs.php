@@ -43,8 +43,8 @@
           <button class="mdl-button mdl-button--icon mdl-js-button mdl-js-ripple-effect">
               <i class="material-icons">info</i>
               <md-tooltip md-direction="bottom">
-                  Die Sicherung enthält Playlist-Namen, Lautstärken, MPD-Titellisten<br>
-                  und die darin verwendeten lokalen Audiodateien.<br><br>
+                  Die Sicherung enthält die MPD-Playlists mit ihren Namen, Titellisten,<br>
+                  Hintergrund- und Zonenlautstärken sowie den verwendeten lokalen Audiodateien.<br><br>
                   Des Weiteren benötigen Sie das Backup für den Loxone-Integrator.
               </md-tooltip>
           </button>
@@ -56,7 +56,8 @@
       </div>
       <div class="mdl-card__supporting-text">
           <h5>InnoTune-Sicherung wiederherstellen</h5>
-          Die Sicherung ersetzt die Einstellungen, auch für das Netzwerk. Bei neuen Sicherungen ersetzt sie zusätzlich die gespeicherten MPD-Playlists.<br><br>
+          Die Sicherung ersetzt die Einstellungen, auch für das Netzwerk. Bei neuen Sicherungen ersetzt sie zusätzlich die gespeicherten MPD-Playlists.
+          Quellen- und Ansagelautstärken sowie Equalizer behalten die Werte des Zielgeräts.<br><br>
           Datei <b>settings.zip</b> auswählen (maximal 128 MiB).
           <br/>
           <br>

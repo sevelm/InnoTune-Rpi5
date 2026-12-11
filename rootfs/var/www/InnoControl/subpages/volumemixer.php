@@ -182,50 +182,56 @@ $needsConfig = intval(shell_exec("cat /etc/asound.conf | grep plug:equal | wc -l
         </div>
 
         <div ng-if="selectedDevice.betrieb!='deaktiviert' && selectedDevice.betrieb!=='gekoppelt'">
-            <div id="mpd_vol" class="mdl-grid">
-                <h6 class="mdl-cell mdl-cell--3-col">Tiefen</h6>
-                <md-slider-container class="mdl-cell mdl-cell--9-col">
-                    <md-slider flex="" ng-change="changeEq('low')" md-discrete="" min="0" max="10" step="1"
-                               ng-model="selectedDevice.eq.low"
-                               id="red-slider" aria-label="low">
-                    </md-slider>
-                    <md-input-container>
-                        <input flex="" type="number" ng-change="changeEq('low')" ng-model="selectedDevice.eq.low"
-                               aria-controls="red-slider" aria-label="low">
-                    </md-input-container>
-                </md-slider-container>
-            </div>
-            <div id="squeezebox_vol" class="mdl-grid">
-                <h6 class="mdl-cell mdl-cell--3-col">Mitten</h6>
-                <md-slider-container class="mdl-cell mdl-cell--9-col">
-                    <md-slider flex="" ng-change="changeEq('mid')" min="0" md-discrete="" max="10" step="1"
-                               ng-model="selectedDevice.eq.mid"
-                               id="red-slider" aria-label="mid">
-                    </md-slider>
-                    <md-input-container>
-                        <input flex="" type="number" ng-change="changeEq('mid')" ng-model="selectedDevice.eq.mid"
-                               aria-controls="red-slider" aria-label="mid">
-                    </md-input-container>
-                </md-slider-container>
-            </div>
-            <div id="airplay_vol" class="mdl-grid">
-                <h6 class="mdl-cell mdl-cell--3-col">Höhen</h6>
-                <md-slider-container class="mdl-cell mdl-cell--9-col">
-                    <md-slider flex="" ng-change="changeEq('high')" md-discrete="" min="0" max="10" step="1"
-                               ng-model="selectedDevice.eq.high"
-                               id="red-slider" aria-label="high">
-                    </md-slider>
-                    <md-input-container>
-                        <input flex="" type="number" ng-change="changeEq('high')" ng-model="selectedDevice.eq.high"
-                               aria-controls="red-slider" aria-label="high">
-                    </md-input-container>
-                </md-slider-container>
+            <p class="mdl-card__supporting-text" ng-if="eqProfileInvalid(selectedDevice.id)">
+                Das Equalizer-Profil ist unlesbar. Mit <b>Zurücksetzen</b> wird es für diese Zone neu erstellt.
+            </p>
+            <div ng-if="!eqProfileInvalid(selectedDevice.id) && !eqResets[selectedDevice.id].pending">
+                <div id="mpd_vol" class="mdl-grid">
+                    <h6 class="mdl-cell mdl-cell--3-col">Tiefen</h6>
+                    <md-slider-container class="mdl-cell mdl-cell--9-col">
+                        <md-slider flex="" ng-change="changeEq('low')" md-discrete="" min="0" max="10" step="1"
+                                   ng-model="selectedDevice.eq.low"
+                                   id="red-slider" aria-label="low">
+                        </md-slider>
+                        <md-input-container>
+                            <input flex="" type="number" ng-change="changeEq('low')" ng-model="selectedDevice.eq.low"
+                                   aria-controls="red-slider" aria-label="low">
+                        </md-input-container>
+                    </md-slider-container>
+                </div>
+                <div id="squeezebox_vol" class="mdl-grid">
+                    <h6 class="mdl-cell mdl-cell--3-col">Mitten</h6>
+                    <md-slider-container class="mdl-cell mdl-cell--9-col">
+                        <md-slider flex="" ng-change="changeEq('mid')" min="0" md-discrete="" max="10" step="1"
+                                   ng-model="selectedDevice.eq.mid"
+                                   id="red-slider" aria-label="mid">
+                        </md-slider>
+                        <md-input-container>
+                            <input flex="" type="number" ng-change="changeEq('mid')" ng-model="selectedDevice.eq.mid"
+                                   aria-controls="red-slider" aria-label="mid">
+                        </md-input-container>
+                    </md-slider-container>
+                </div>
+                <div id="airplay_vol" class="mdl-grid">
+                    <h6 class="mdl-cell mdl-cell--3-col">Höhen</h6>
+                    <md-slider-container class="mdl-cell mdl-cell--9-col">
+                        <md-slider flex="" ng-change="changeEq('high')" md-discrete="" min="0" max="10" step="1"
+                                   ng-model="selectedDevice.eq.high"
+                                   id="red-slider" aria-label="high">
+                        </md-slider>
+                        <md-input-container>
+                            <input flex="" type="number" ng-change="changeEq('high')" ng-model="selectedDevice.eq.high"
+                                   aria-controls="red-slider" aria-label="high">
+                        </md-input-container>
+                    </md-slider-container>
+                </div>
             </div>
             <div class="mdl-card__actions mdl-card--border">
-                <button ng-click="resetEqSettings()"
+                <button ng-click="resetEqSettings()" ng-disabled="eqResets[selectedDevice.id].pending"
                         class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">
                     Zurücksetzen
                 </button>
+                <span role="status">{{eqResets[selectedDevice.id].message}}</span>
                 <?php
                 if ($needsConfig == 0) {
                     echo '<a href="#devices" style="color:#ff362f"

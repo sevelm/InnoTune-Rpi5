@@ -1,4 +1,19 @@
 <div class="mdl-cell--top mdl-cell mdl-cell--6-col">
+  <div ng-if="invalidEqZones.length || eqStatusUnavailable"
+       class="demo-card-wide mdl-card mdl-shadow--2dp mdl-cell mdl-cell--12-col">
+    <div class="mdl-card__title">
+      <h2 class="mdl-card__title-text">Equalizer</h2>
+    </div>
+    <div class="mdl-card__supporting-text">
+      <p ng-if="eqStatusUnavailable">Der aktuelle Zustand der Equalizer konnte nicht geprüft werden.</p>
+      <div ng-if="invalidEqZones.length">
+        <p>Für folgende Geräte ist das Equalizer-Profil unlesbar. Die Audiowiedergabe kann ausfallen.</p>
+        <ul><li ng-repeat="zone in invalidEqZones track by zone">{{eqZoneLabel(zone)}}</li></ul>
+        <p>Unter <a href="#volumemixer">Lautstärke</a> das jeweilige Gerät wählen und im Bereich <b>Equalizer</b> auf <b>Zurücksetzen</b> klicken.</p>
+      </div>
+    </div>
+  </div>
+
   <div class="demo-card-wide mdl-card mdl-shadow--2dp mdl-cell--top mdl-cell mdl-cell--12-col">
     <?php include __DIR__ . '/pi_update_card.php'; ?>
   </div>

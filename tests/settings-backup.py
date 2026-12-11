@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise settings and MPD backup against two disposable InnoTune filesystems."""
+import hashlib
 import importlib.util
 import io
 import json
@@ -24,6 +25,12 @@ ARCHIVE = '.innotune-backup/'
 TRACK = 'Soundfiles/Toene/Tür Gong.mp3'
 STREAM = 'https://radio.example.invalid/live'
 INVALID = (ValueError, OSError, zipfile.BadZipFile)
+DEVICE_LEVELS = {
+    'status_vol_equal/dev01.txt': b'20\n30\n40\n50\n',
+    'status_vol_equal/dev10.txt': b'10\n0\n40\n15\n',
+    'settings_player/eq/equal01.bin': b'\x00\x01\xff',
+    'voiceoutput/voiceoutputvol.txt': b'10\n' * 11,
+}
 
 
 def write(root, name, data):
@@ -107,114 +114,52 @@ class SettingsBackup(unittest.TestCase):
         with zipfile.ZipFile(self.archive()) as second:
             self.assertNotIn(removed, second.namelist())
 
-    def test_export_reads_live_source_volumes_without_updating_the_display_cache(self):
-        relative = 'status_vol_equal/dev01.txt'
-        stale = b'50\n100\n100\n50\n\n'
-        cache = write(self.old, SETTINGS + relative, stale)
-        write(self.old, 'proc/asound/sndc01/id', 'sndc01')
-        hardware = {'mpd_01': 20, 'squeeze_01': 0, 'LineIn_01': 80}
-        with patch.object(backup, 'read_mixer_levels', return_value=hardware):
-            with zipfile.ZipFile(self.archive()) as archive:
-                self.assertEqual(archive.read(relative), b'20\n0\n100\n80\n\n')
-        self.assertEqual(cache.read_bytes(), stale)
+    def test_export_omits_device_levels_and_keeps_playlist_levels(self):
+        for name, value in DEVICE_LEVELS.items():
+            write(self.old, SETTINGS + name, value)
+        with zipfile.ZipFile(self.archive()) as archive:
+            manifest = json.loads(archive.read(backup.MANIFEST).decode('utf-8'))
+            self.assertTrue(DEVICE_LEVELS.keys().isdisjoint(archive.namelist()))
+            self.assertTrue(DEVICE_LEVELS.keys().isdisjoint(manifest['files']))
+            self.assertEqual(archive.read('mpdvolplay.txt'), self.presets)
 
-    def test_restored_source_levels_reach_the_mixers_once(self):
-        source = SETTINGS + 'status_vol_equal/dev01.txt'
-        write(self.old, source, b'20\r\n100\r\n\r\n80\r\n\r\n')
-        write(self.new, source, '50\n100\n100\n50\n\n')
-        write(self.old, SETTINGS + 'settings_player/dev02.txt', '2\n')
-        write(self.old, SETTINGS + 'status_vol_equal/dev02.txt', '0\n\n\n75\n\n')
-        for card in ('sndc01', 'sndc02'):
-            write(self.new, 'proc/asound/' + card + '/id', card)
-        backup.restore_backup(self.new, self.archive())
-        # A dashboard read can refresh this cache from hardware before the
-        # regenerated PCM devices exist. The restore must keep its own values.
-        write(self.new, source, '50\n100\n100\n50\n\n')
-        with patch.object(backup, 'set_mixer_volume', return_value=True) as mixer, \
-                patch.object(backup, 'store_mixer_volumes', return_value=True) as store:
-            backup.apply_pending_volumes(self.new)
-            self.assertCountEqual([c.args for c in mixer.call_args_list], [
-                ('sndc01', 'mpd_01', 20), ('sndc01', 'squeeze_01', 100),
-                ('sndc01', 'LineIn_01', 80), ('sndc02', 'mpdli_02', 0),
-                ('sndc02', 'mpdre_02', 0), ('sndc02', 'LineInli_02', 75),
-                ('sndc02', 'LineInre_02', 75)])
-            self.assertCountEqual([c.args for c in store.call_args_list],
-                                  [('sndc01',), ('sndc02',)])
-            mixer.reset_mock()
-            store.reset_mock()
-            backup.apply_pending_volumes(self.new)
-            mixer.assert_not_called()
-            store.assert_not_called()
+    def legacy_levels_archive(self, with_manifest, corrupt=False):
+        out = io.BytesIO()
+        members = dict(DEVICE_LEVELS)
+        members['mpdvolplay.txt'] = self.presets
+        members['settings_player/dev01.txt'] = b'1\nFixture Zone\n'
+        with zipfile.ZipFile(out, 'w') as archive:
+            for name, value in members.items():
+                archive.writestr(name, value)
+            if with_manifest:
+                files = {name: hashlib.sha256(value).hexdigest() for name, value in members.items()}
+                if corrupt:
+                    files['settings_player/eq/equal01.bin'] = '0' * 64
+                archive.writestr(backup.MANIFEST, json.dumps({'version': 2, 'files': files}))
+        out.seek(0)
+        return out
 
-    def test_legacy_volume_restore_waits_for_the_card(self):
-        archive = io.BytesIO()
-        with zipfile.ZipFile(archive, 'w') as legacy:
-            legacy.writestr('mpdvolplay.txt', self.presets)
-            legacy.writestr('status_vol_equal/dev10.txt', '0\n\n\n80\n\n')
-            legacy.writestr('settings_player/dev10.txt', '1\n')
-        archive.seek(0)
-        backup.restore_backup(self.new, archive)
-        with patch.object(backup, 'set_mixer_volume', return_value=True) as mixer, \
-                patch.object(backup, 'store_mixer_volumes', return_value=True) as store:
-            backup.apply_pending_volumes(self.new)
-            mixer.assert_not_called()
-            store.assert_not_called()
-            write(self.new, 'proc/asound/sndc10/id', 'sndc10')
-            backup.apply_pending_volumes(self.new)
-            self.assertCountEqual([c.args for c in mixer.call_args_list],
-                                  [('sndc10', 'mpd_10', 0), ('sndc10', 'LineIn_10', 80)])
-            store.assert_called_once_with('sndc10')
+    def test_old_backups_restore_playlist_and_zone_but_leave_device_levels_local(self):
+        for name in DEVICE_LEVELS:
+            if name != 'status_vol_equal/dev10.txt':
+                write(self.new, SETTINGS + name, b'local')
+        for with_manifest in (False, True):
+            with self.subTest(with_manifest=with_manifest):
+                write(self.new, SETTINGS + 'mpdvolplay.txt', b'old')
+                backup.restore_backup(self.new, self.legacy_levels_archive(with_manifest))
+                self.assertEqual(self.target_preset.read_bytes(), self.presets)
+                self.assertEqual((self.new / SETTINGS / 'settings_player/dev01.txt').read_bytes(),
+                                 b'1\nFixture Zone\n')
+                for name in DEVICE_LEVELS:
+                    dest = self.new / SETTINGS / name
+                    if name == 'status_vol_equal/dev10.txt':
+                        self.assertFalse(dest.exists())
+                    else:
+                        self.assertEqual(dest.read_bytes(), b'local')
+                self.assertFalse((self.new / 'var/lib/innotune/restore-volumes.json').exists())
 
-    def test_failed_mixer_store_retries_without_reapplying_after_success(self):
-        source = SETTINGS + 'status_vol_equal/dev01.txt'
-        write(self.old, source, '20\n\n\n\n')
-        write(self.new, 'proc/asound/sndc01/id', 'sndc01')
-        backup.restore_backup(self.new, self.archive())
-        with patch.object(backup, 'set_mixer_volume', return_value=True) as mixer, \
-                patch.object(backup, 'store_mixer_volumes', side_effect=[False, True]) as store:
-            backup.apply_pending_volumes(self.new)
-            backup.apply_pending_volumes(self.new)
-            backup.apply_pending_volumes(self.new)
-            self.assertEqual([c.args for c in mixer.call_args_list], [('sndc01', 'mpd_01', 20)] * 2)
-            self.assertEqual([c.args for c in store.call_args_list], [('sndc01',)] * 2)
-
-    def test_next_import_cancels_pending_values_from_previous_backup(self):
-        source = SETTINGS + 'status_vol_equal/dev01.txt'
-        previous = write(self.old, source, '20\n\n\n80\n')
-        backup.restore_backup(self.new, self.archive())
-        previous.unlink()
-        backup.restore_backup(self.new, self.archive())
-        write(self.new, 'proc/asound/sndc01/id', 'sndc01')
-        with patch.object(backup, 'set_mixer_volume') as mixer, \
-                patch.object(backup, 'store_mixer_volumes') as store:
-            backup.apply_pending_volumes(self.new)
-            mixer.assert_not_called()
-            store.assert_not_called()
-
-    def test_split_source_waits_for_both_sides(self):
-        write(self.old, SETTINGS + 'settings_player/dev01.txt', '2\n')
-        write(self.old, SETTINGS + 'status_vol_equal/dev01.txt', '20\n\n\n\n')
-        write(self.new, 'proc/asound/sndc01/id', 'sndc01')
-        backup.restore_backup(self.new, self.archive())
-        ready = {'mpdli_01'}
-        seen = {}
-
-        def set_value(card, control, percentage):
-            if control not in ready:
-                return False
-            seen[control] = percentage
-            return True
-
-        with patch.object(backup, 'set_mixer_volume', side_effect=set_value) as mixer, \
-                patch.object(backup, 'store_mixer_volumes', return_value=True):
-            backup.apply_pending_volumes(self.new)
-            self.assertEqual(seen, {'mpdli_01': 20})
-            ready.add('mpdre_01')
-            backup.apply_pending_volumes(self.new)
-            self.assertEqual(seen, {'mpdli_01': 20, 'mpdre_01': 20})
-            mixer.reset_mock()
-            backup.apply_pending_volumes(self.new)
-            mixer.assert_not_called()
+    def test_ignored_levels_are_still_verified_before_restoring(self):
+        self.assert_rejected_unchanged(self.legacy_levels_archive(with_manifest=True, corrupt=True))
 
     def test_media_larger_than_original_upload_limit(self):
         sound = os.urandom(600 * 1024)
