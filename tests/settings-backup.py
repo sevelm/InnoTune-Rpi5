@@ -107,6 +107,115 @@ class SettingsBackup(unittest.TestCase):
         with zipfile.ZipFile(self.archive()) as second:
             self.assertNotIn(removed, second.namelist())
 
+    def test_export_reads_live_source_volumes_without_updating_the_display_cache(self):
+        relative = 'status_vol_equal/dev01.txt'
+        stale = b'50\n100\n100\n50\n\n'
+        cache = write(self.old, SETTINGS + relative, stale)
+        write(self.old, 'proc/asound/sndc01/id', 'sndc01')
+        hardware = {'mpd_01': 20, 'squeeze_01': 0, 'LineIn_01': 80}
+        with patch.object(backup, 'read_mixer_levels', return_value=hardware):
+            with zipfile.ZipFile(self.archive()) as archive:
+                self.assertEqual(archive.read(relative), b'20\n0\n100\n80\n\n')
+        self.assertEqual(cache.read_bytes(), stale)
+
+    def test_restored_source_levels_reach_the_mixers_once(self):
+        source = SETTINGS + 'status_vol_equal/dev01.txt'
+        write(self.old, source, b'20\r\n100\r\n\r\n80\r\n\r\n')
+        write(self.new, source, '50\n100\n100\n50\n\n')
+        write(self.old, SETTINGS + 'settings_player/dev02.txt', '2\n')
+        write(self.old, SETTINGS + 'status_vol_equal/dev02.txt', '0\n\n\n75\n\n')
+        for card in ('sndc01', 'sndc02'):
+            write(self.new, 'proc/asound/' + card + '/id', card)
+        backup.restore_backup(self.new, self.archive())
+        # A dashboard read can refresh this cache from hardware before the
+        # regenerated PCM devices exist. The restore must keep its own values.
+        write(self.new, source, '50\n100\n100\n50\n\n')
+        with patch.object(backup, 'set_mixer_volume', return_value=True) as mixer, \
+                patch.object(backup, 'store_mixer_volumes', return_value=True) as store:
+            backup.apply_pending_volumes(self.new)
+            self.assertCountEqual([c.args for c in mixer.call_args_list], [
+                ('sndc01', 'mpd_01', 20), ('sndc01', 'squeeze_01', 100),
+                ('sndc01', 'LineIn_01', 80), ('sndc02', 'mpdli_02', 0),
+                ('sndc02', 'mpdre_02', 0), ('sndc02', 'LineInli_02', 75),
+                ('sndc02', 'LineInre_02', 75)])
+            self.assertCountEqual([c.args for c in store.call_args_list],
+                                  [('sndc01',), ('sndc02',)])
+            mixer.reset_mock()
+            store.reset_mock()
+            backup.apply_pending_volumes(self.new)
+            mixer.assert_not_called()
+            store.assert_not_called()
+
+    def test_legacy_volume_restore_waits_for_the_card(self):
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, 'w') as legacy:
+            legacy.writestr('mpdvolplay.txt', self.presets)
+            legacy.writestr('status_vol_equal/dev10.txt', '0\n\n\n80\n\n')
+            legacy.writestr('settings_player/dev10.txt', '1\n')
+        archive.seek(0)
+        backup.restore_backup(self.new, archive)
+        with patch.object(backup, 'set_mixer_volume', return_value=True) as mixer, \
+                patch.object(backup, 'store_mixer_volumes', return_value=True) as store:
+            backup.apply_pending_volumes(self.new)
+            mixer.assert_not_called()
+            store.assert_not_called()
+            write(self.new, 'proc/asound/sndc10/id', 'sndc10')
+            backup.apply_pending_volumes(self.new)
+            self.assertCountEqual([c.args for c in mixer.call_args_list],
+                                  [('sndc10', 'mpd_10', 0), ('sndc10', 'LineIn_10', 80)])
+            store.assert_called_once_with('sndc10')
+
+    def test_failed_mixer_store_retries_without_reapplying_after_success(self):
+        source = SETTINGS + 'status_vol_equal/dev01.txt'
+        write(self.old, source, '20\n\n\n\n')
+        write(self.new, 'proc/asound/sndc01/id', 'sndc01')
+        backup.restore_backup(self.new, self.archive())
+        with patch.object(backup, 'set_mixer_volume', return_value=True) as mixer, \
+                patch.object(backup, 'store_mixer_volumes', side_effect=[False, True]) as store:
+            backup.apply_pending_volumes(self.new)
+            backup.apply_pending_volumes(self.new)
+            backup.apply_pending_volumes(self.new)
+            self.assertEqual([c.args for c in mixer.call_args_list], [('sndc01', 'mpd_01', 20)] * 2)
+            self.assertEqual([c.args for c in store.call_args_list], [('sndc01',)] * 2)
+
+    def test_next_import_cancels_pending_values_from_previous_backup(self):
+        source = SETTINGS + 'status_vol_equal/dev01.txt'
+        previous = write(self.old, source, '20\n\n\n80\n')
+        backup.restore_backup(self.new, self.archive())
+        previous.unlink()
+        backup.restore_backup(self.new, self.archive())
+        write(self.new, 'proc/asound/sndc01/id', 'sndc01')
+        with patch.object(backup, 'set_mixer_volume') as mixer, \
+                patch.object(backup, 'store_mixer_volumes') as store:
+            backup.apply_pending_volumes(self.new)
+            mixer.assert_not_called()
+            store.assert_not_called()
+
+    def test_split_source_waits_for_both_sides(self):
+        write(self.old, SETTINGS + 'settings_player/dev01.txt', '2\n')
+        write(self.old, SETTINGS + 'status_vol_equal/dev01.txt', '20\n\n\n\n')
+        write(self.new, 'proc/asound/sndc01/id', 'sndc01')
+        backup.restore_backup(self.new, self.archive())
+        ready = {'mpdli_01'}
+        seen = {}
+
+        def set_value(card, control, percentage):
+            if control not in ready:
+                return False
+            seen[control] = percentage
+            return True
+
+        with patch.object(backup, 'set_mixer_volume', side_effect=set_value) as mixer, \
+                patch.object(backup, 'store_mixer_volumes', return_value=True):
+            backup.apply_pending_volumes(self.new)
+            self.assertEqual(seen, {'mpdli_01': 20})
+            ready.add('mpdre_01')
+            backup.apply_pending_volumes(self.new)
+            self.assertEqual(seen, {'mpdli_01': 20, 'mpdre_01': 20})
+            mixer.reset_mock()
+            backup.apply_pending_volumes(self.new)
+            mixer.assert_not_called()
+
     def test_media_larger_than_original_upload_limit(self):
         sound = os.urandom(600 * 1024)
         write(self.old, MUSIC + TRACK, sound)

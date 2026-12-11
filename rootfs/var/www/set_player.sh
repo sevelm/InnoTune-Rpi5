@@ -264,6 +264,11 @@ else
     done
 fi
 
+if [ -f /var/lib/innotune/restore-volumes.json ]; then
+    /usr/bin/python3 -I /var/www/innotune_backup.py apply-volumes ||
+        echo "Die gesicherten Quellenpegel konnten noch nicht angewendet werden." >&2
+fi
+
 LMSWA=$(cat /opt/innotune/settings/lmswa.txt | head -n1 | tail -n1)
 if [ $LMSWA == "1" ]; then
     echo "test"
