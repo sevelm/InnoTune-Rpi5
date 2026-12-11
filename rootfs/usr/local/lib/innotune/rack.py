@@ -19,6 +19,7 @@ REQUEST = CONTROL / "rack-fan-request"
 CPU_TEMP = Path("/sys/class/thermal/thermal_zone0/temp")
 CODING_PINS = (12, 15, 29)
 FAN_PIN = 32
+MIN_FAN_RUN_SECONDS = 5 * 60
 
 
 def publish(path, value):
@@ -154,6 +155,7 @@ def monitor():
     online = None
     temp = None
     next_sensor = 0
+    fan_on_until = 0
     try:
         while True:
             code = gpio.coding()
@@ -181,9 +183,13 @@ def monitor():
             running = gpio.value if gpio.value is not None else 1
             value = relay_output(armed, code, previous_code, manual, requested,
                                  cpu_temperature(), temp, running)
+            if value == 0 and not manual and gpio.value == 1 and time.monotonic() < fan_on_until:
+                value = 1
             if value != gpio.value:
                 print(f"Relay output: {value if value is not None else 'released'}", flush=True)
-            gpio.set_fan(value)
+                gpio.set_fan(value)
+                if value == 1:
+                    fan_on_until = time.monotonic() + MIN_FAN_RUN_SECONDS
             publish(STATUS / "fan_options", f"{manual};0;{value or 0}")
             previous_code = code
             time.sleep(0.2)
