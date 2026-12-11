@@ -196,8 +196,10 @@ class SettingsBackup(unittest.TestCase):
         write(self.old, 'proc/device-tree/compatible', b'rockchip,rk3288-miniarm\x00rockchip,rk3288\x00')
         self.assertEqual(backup.model(self.old), 'ASUS Tinker Board')
         usb_names = ('80-usb-audio-id.rules', '90-usb-audio-log-remove.rules')
+        # A settings-only Tinker archive cannot supply any port assignments.
         for root, mapping in ((self.old, 'Tinker'), (self.new, 'Pi')):
-            write(root, SETTINGS + 'mapping.txt', mapping)
+            if root == self.new:
+                write(root, SETTINGS + 'mapping.txt', mapping)
             for name in usb_names:
                 write(root, SETTINGS + name, mapping)
                 write(root, 'etc/udev/rules.d/' + name, mapping)
@@ -212,6 +214,111 @@ class SettingsBackup(unittest.TestCase):
         for name in usb_names:
             for folder in (SETTINGS, 'etc/udev/rules.d/'):
                 self.assertEqual((self.new / (folder + name)).read_bytes(), b'Pi')
+
+    @staticmethod
+    def usb_path(ports, old=False):
+        prefix = '/devices/platform/ff540000.usb' if old else '/devices/platform/axi/pci/xhci-hcd.0'
+        devices = ['1-' + '.'.join(ports[:i]) for i in range(1, len(ports) + 1)]
+        return prefix + '/usb1/' + '/'.join(devices + [devices[-1] + ':1.0', 'sound/card'])
+
+    def test_tinker_ports_stay_with_saved_zones_including_empty_sockets(self):
+        ports = ['1', '3.1', '4.1', '3.2.1', '3.3.1', '3.4.1', '4.2.1', '4.3.1', '4.4.1']
+        present = {1, 2, 3, 5, 6, 9}
+        old_lines, live, expected = [], [], []
+        for n, tail in enumerate(ports, 1):
+            old_path = self.usb_path(['1', '1'] + tail.split('.'), old=True)
+            new_path = self.usb_path(['1'] + tail.split('.'))
+            old_lines.append('sndc{:02};{}\n'.format(n, old_path))
+            expected.append('sndc{:02};{}\n'.format(n, new_path))
+            if n in present:
+                live.append(new_path)
+        write(self.old, SETTINGS + 'mapping.txt', ''.join(old_lines))
+        write(self.old, SETTINGS + 'mapping_current.txt', ''.join(old_lines[n-1] for n in sorted(present)))
+        archive = self.archive()
+        with patch.object(backup, 'usb_snapshot', return_value=(sorted(live), None)):
+            result = backup.restore_backup(self.new, archive, {})
+        self.assertEqual(result['state'], 'applied')
+        self.assertEqual(result['assigned'], ['01','02','03','05','06','09'])
+        self.assertEqual(result['reserved'], ['04','07','08'])
+        self.assertEqual(set((self.new / (SETTINGS + 'mapping.txt')).read_text().splitlines()),
+                         {line.strip() for line in expected})
+        self.assertEqual(set((self.new / (SETTINGS + 'mapping_current.txt')).read_text().splitlines()),
+                         {expected[n-1].strip() for n in present})
+        rules = '80-usb-audio-id.rules'
+        self.assertEqual((self.new / 'etc/udev/rules.d' / rules).read_bytes(),
+                         (self.new / (SETTINGS + rules)).read_bytes())
+        self.assertNotIn(b'ff540000', (self.new / (SETTINGS + rules)).read_bytes())
+        self.assertEqual(self.target_preset.read_bytes(), self.presets)
+
+    def test_manual_usb_stale_choice_and_defer_are_read_only(self):
+        # Two original ports shared one external hub. Neither is uniquely
+        # identifiable from a single newly present device on another branch.
+        old1, old2 = [self.usb_path(['1','1',n], old=True) for n in ('2','3')]
+        saved = 'sndc01;{}\nsndc02;{}\n'.format(old1, old2)
+        write(self.old, SETTINGS + 'mapping.txt', saved)
+        write(self.old, SETTINGS + 'mapping_current.txt', saved)
+        write(self.old, SETTINGS + 'settings_player/dev02.txt', '1\nFixture Two\n')
+        live = [self.usb_path(['4','4','1'])]
+        archive = self.archive()
+        before = contents(self.new)
+        with patch.object(backup, 'usb_snapshot', return_value=(live, None)):
+            first = backup.restore_backup(self.new, archive, {})
+            self.assertEqual(first['state'], 'needs_mapping')
+            self.assertEqual(first['zones']['02'], 'Fixture Two')
+            self.assertEqual(first['ports'][0]['id'], 'P1')
+            stale = backup.restore_backup(self.new, archive, {'token': '0'*64, 'choices': {'P1':'01'}})
+            self.assertEqual(stale['state'], 'needs_mapping')
+            self.assertTrue(stale['stale'])
+            with self.assertRaises(ValueError):
+                backup.restore_backup(self.new, archive, {'token': first['token'], 'choices': {'P1':'09'}})
+            later = backup.restore_backup(self.new, archive, {'token': first['token'],
+                                                               'choices': {'action':'later'}})
+            self.assertEqual(later['state'], 'deferred')
+            self.assertEqual(contents(self.new), before)
+            approved = {'token': first['token'], 'choices': {'P1':'02'}}
+            final = backup.restore_backup(self.new, archive, approved)
+        self.assertEqual(final['state'], 'applied')
+        self.assertIn('sndc02;' + live[0], (self.new / (SETTINGS + 'mapping_current.txt')).read_text())
+
+    def test_usb_topology_changed_before_commit(self):
+        old1 = self.usb_path(['1','1','2'], old=True)
+        live = [self.usb_path(['1','2'])]
+        saved = 'sndc01;' + old1 + '\n'
+        write(self.old, SETTINGS + 'mapping.txt', saved)
+        write(self.old, SETTINGS + 'mapping_current.txt', saved)
+        archive = self.archive()
+        before = contents(self.new)
+        with patch.object(backup, 'usb_snapshot', side_effect=[(live, None), ([], None)]):
+            with self.assertRaisesRegex(ValueError, 'USB'):
+                backup.restore_backup(self.new, archive, {})
+        self.assertEqual(contents(self.new), before)
+
+    def test_extra_amp_can_use_only_a_confirmed_free_zone(self):
+        known, extra = [self.usb_path(['1',n]) for n in ('2','4')]
+        saved = 'sndc01;' + known + '\n'
+        write(self.old, SETTINGS + 'mapping.txt', saved)
+        write(self.old, SETTINGS + 'mapping_current.txt', saved)
+        write(self.old, SETTINGS + 'settings_player/dev02.txt', '1\nAnderer Raum\n')
+        write(self.old, SETTINGS + 'settings_player/dev03.txt', '0\n')
+        write(self.new, SETTINGS + 'settings_player/dev04.txt', '1\nLokaler Raum\n')
+        archive = self.archive()
+        with patch.object(backup, 'usb_snapshot', return_value=(sorted([known, extra]), None)):
+            before = contents(self.new)
+            plan = backup.restore_backup(self.new, archive, {})
+            self.assertEqual(plan['state'], 'needs_mapping')
+            self.assertEqual(len(plan['ports']), 1)
+            z = plan['ports'][0]
+            self.assertEqual(z['id'], 'P2')
+            self.assertFalse(any(v in z['zones'] for v in ['01','02','04']))
+            self.assertIn('03', z['zones'])
+            self.assertEqual(plan['zones']['03'], 'Frei (deaktiviert)')
+            self.assertEqual(contents(self.new), before)
+            with self.assertRaises(ValueError):
+                backup.restore_backup(self.new, archive, {'token': plan['token'], 'choices': {'P2': '04'}})
+            done = backup.restore_backup(self.new, archive, {'token': plan['token'], 'choices': {'P2': '03'}})
+        self.assertEqual(done['assigned'], ['01','03'])
+        self.assertEqual((self.new / (SETTINGS + 'mapping.txt')).read_text(), saved + 'sndc03;' + extra + '\n')
+        self.assertEqual((self.new / (SETTINGS + 'settings_player/dev03.txt')).read_bytes(), b'0\n')
 
     def test_legacy_settings_only(self):
         write(self.new, PLAYLISTS + 'Nur auf Pi.m3u', TRACK + '\n')

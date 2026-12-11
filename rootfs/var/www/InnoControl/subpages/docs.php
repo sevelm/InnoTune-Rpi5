@@ -64,13 +64,20 @@
           <div class="mdl-card__actions mdl-card--border">
               <form enctype="multipart/form-data" action="scripts/upload.php?settings_upload" method="POST">
                   <label class="mdl-button">
-                      <input name="userfile" id="settings-file" type="file" accept=".zip,application/zip" ng-click="settingsupload=1"/>
+                      <input name="userfile" id="settings-file" type="file" accept=".zip,application/zip" required ng-click="settingsupload=1"/>
                       Settings importieren
                   </label>
                   <span class="settings-filename"></span>
-                  <button id="settings_upload" type="submit" disabled name="settings_upload" value="Wiederherstellen"
+                  <div class="restore-ports" hidden>
+                      <p>Wähle zu jedem angezeigten USB-Anschluss die frühere Zone. „Später zuordnen“ verschiebt die gesamte Wiederherstellung.</p>
+                      <div class="restore-choices"></div>
+                  </div>
+                  <button id="settings_upload" type="submit" name="settings_upload" value="Wiederherstellen"
                           class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">Wiederherstellen
                   </button>
+                  <span class="restore-defer" hidden>
+                      <button type="button" class="mdl-button mdl-js-button">Später zuordnen</button>
+                  </span>
                   <p id="restore-status" role="status" aria-live="polite"></p>
 
               </form>
@@ -139,7 +146,74 @@
         var picker = form.elements.userfile;
         var button = form.querySelector('button[type="submit"]');
         var status = form.querySelector('[role="status"]');
+        var mapping = form.querySelector('.restore-ports');
+        var choices = form.querySelector('.restore-choices');
+        var defer = form.querySelector('.restore-defer');
+        var plan = null;
+        var busy = false;
+        function clearPlan() {
+            plan = null;
+            choices.textContent = '';
+            mapping.hidden = true;
+            defer.hidden = true;
+            button.textContent = 'Wiederherstellen';
+        }
+        function selectedZones() {
+            var selected = {};
+            var used = [];
+            var fields = choices.querySelectorAll('select');
+            for (var i = 0; i < fields.length; i++) {
+                var zone = fields[i].value;
+                if (!zone || used.indexOf(zone) !== -1) return null;
+                selected[fields[i].name] = zone;
+                used.push(zone);
+            }
+            return selected;
+        }
+        function showPlan(result) {
+            clearPlan();
+            plan = result;
+            result.ports.forEach(function (port) {
+                var row = document.createElement('p');
+                var label = document.createElement('label');
+                label.textContent = port.label + ' ';
+                var field = document.createElement('select');
+                field.name = port.id;
+                field.add(new Option('Zone auswählen', ''));
+                port.zones.forEach(function (id) {
+                    var room = result.zones[id];
+                    field.add(new Option('Zone ' + id + (room ? ' · ' + room : ''), id));
+                });
+                label.appendChild(field);
+                row.appendChild(label);
+                choices.appendChild(row);
+            });
+            mapping.hidden = result.ports.length === 0;
+            defer.hidden = false;
+            if (result.canApply === false) {
+                button.textContent = 'Wiederherstellung erneut versuchen';
+                button.disabled = false;
+                status.textContent = 'Die USB-Zuordnung ist noch nicht möglich. Prüfe die angeschlossenen Amps und versuche die Wiederherstellung erneut.';
+                return;
+            }
+            button.textContent = result.ports.length ? 'Zuordnung übernehmen und wiederherstellen' : 'Wiederherstellung bestätigen';
+            button.disabled = !selectedZones();
+            status.textContent = result.stale ? 'Die USB-Belegung hat sich geändert. Bitte die Zuordnung erneut prüfen.' :
+                'USB-Zuordnung erforderlich. Die Wiederherstellung wartet auf deine Auswahl.';
+        }
+        choices.onchange = function () {
+            var selected = selectedZones();
+            button.disabled = !selected;
+            status.textContent = selected ? 'Die Zuordnung ist bereit zur Bestätigung.' :
+                'Bitte für jeden Anschluss eine unterschiedliche Zone auswählen.';
+        };
+        defer.querySelector('button').onclick = function () {
+            if (busy) return;
+            picker.onchange();
+            status.textContent = 'Die gesamte Wiederherstellung wurde zurückgestellt. Du kannst dieselbe Sicherung später erneut auswählen.';
+        };
         picker.onchange = function () {
+            clearPlan();
             var file = picker.files[0];
             form.querySelector('.settings-filename').textContent = file ? file.name : '';
             button.disabled = !file || file.name !== 'settings.zip' || file.size > 128 * 1024 * 1024;
@@ -147,26 +221,48 @@
         };
         form.onsubmit = function (event) {
             event.preventDefault();
-            if (button.disabled) return;
+            if (button.disabled || busy) return;
             var file = picker.files[0];
             var request = new XMLHttpRequest();
             request.open('POST', form.action);
             request.setRequestHeader('Content-Type', 'application/zip');
+            request.setRequestHeader('Accept', 'application/json');
+            if (plan && plan.canApply !== false) {
+                var selected = selectedZones();
+                if (!selected) return;
+                request.setRequestHeader('X-InnoTune-Mapping', JSON.stringify({token: plan.token, choices: selected}));
+            }
+            busy = true;
             button.disabled = true;
             picker.disabled = true;
+            defer.querySelector('button').disabled = true;
+            Array.prototype.forEach.call(choices.querySelectorAll('select'), function (field) { field.disabled = true; });
             status.textContent = 'Sicherung wird übertragen und wiederhergestellt …';
-            request.onload = function () {
-                var isText = (request.getResponseHeader('Content-Type') || '').indexOf('text/plain') === 0;
-                status.textContent = isText ? request.responseText : 'Unerwartete Antwort des Servers. Bitte Anmeldung und Sicherung prüfen.';
-                if (!isText || request.status !== 200) button.disabled = false;
+            function unlock() {
+                busy = false;
                 picker.disabled = false;
+                defer.querySelector('button').disabled = false;
+                Array.prototype.forEach.call(choices.querySelectorAll('select'), function (field) { field.disabled = false; });
+            }
+            request.onload = function () {
+                unlock();
+                var result;
+                try { result = JSON.parse(request.responseText); } catch (ignore) {}
+                if (request.status === 200 && result && result.state === 'needs_mapping') {
+                    showPlan(result);
+                    return;
+                }
+                if (request.status === 200 && result && result.message) clearPlan();
+                else button.disabled = false;
+                status.textContent = result && result.message ? result.message : 'Unerwartete Antwort des Servers. Bitte Anmeldung und Sicherung prüfen.';
             };
             request.onerror = function () {
+                unlock();
                 status.textContent = 'Verbindung unterbrochen. Bitte den Stand auf dem Server prüfen.';
-                picker.disabled = false;
                 button.disabled = false;
             };
             request.send(file);
         };
+        picker.onchange();
     });
 </script>

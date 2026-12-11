@@ -36,7 +36,7 @@
 
 case "$1" in
      store_settings) exec /usr/bin/python3 -I /var/www/innotune_backup.py export;;
-     restore_settings) exec /usr/bin/python3 -I /var/www/innotune_backup.py restore;;
+     restore_settings) exec /usr/bin/python3 -I /var/www/innotune_backup.py restore "${@:2}";;
      updaterunning) casound=$(ps ax | grep "create_asound.sh" | grep -v grep | wc -l)
                     rmpa=$(ps ax | grep "sudoscript.sh removepa" | grep -v grep | wc -l)
                     echo "$((casound + rmpa))";;

@@ -2,6 +2,7 @@
 """Run the real backup PHP endpoints with a fresh CGI session and disposable boards."""
 import hashlib
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -43,7 +44,7 @@ class BackupHTTP(unittest.TestCase):
         self.old = self.work / 'source'
         self.new = self.work / 'target'
         self.preset = ('Gong\n90\n' + '20\n' * 10).encode('ascii')
-        for root, model in ((self.old, 'Tinker'), (self.new, 'Pi 5')):
+        for root, model in ((self.old, 'ASUS Tinker Board'), (self.new, 'Raspberry Pi 5 Model B')):
             for d in ('media', 'opt/innotune/settings', 'var/lib/mpd/playlists',
                       'etc/udev/rules.d', 'run', 'tmp', 'var/lib/innotune'):
                 (root / d).mkdir(parents=True, exist_ok=True)
@@ -58,14 +59,17 @@ class BackupHTTP(unittest.TestCase):
         # Fixed test paths are embedded in the shim. No HTTP parameter can choose a root.
         self.shim.write_text(
             '#!' + sys.executable + '\n'
-            'import importlib.util, sys\n'
+            'import importlib.util, json, sys\n'
             'from pathlib import Path\n'
             's = importlib.util.spec_from_file_location("backup", ' + repr(str(HELPER)) + ')\n'
             'b = importlib.util.module_from_spec(s)\ns.loader.exec_module(b)\n'
             'if sys.argv[1:] == ["store_settings"]:\n'
             '    b.export_backup(Path(' + repr(str(self.old)) + '), sys.stdout.buffer)\n'
-            'elif sys.argv[1:] == ["restore_settings"]:\n'
-            '    b.restore_backup(Path(' + repr(str(self.new)) + '), sys.stdin.buffer)\n'
+            'elif len(sys.argv) == 3 and sys.argv[1] == "restore_settings":\n'
+            '    ports = Path(' + repr(str(self.work / 'ports.json')) + ')\n'
+            '    if ports.exists(): b.usb_snapshot = lambda root: (json.loads(ports.read_text()), None)\n'
+            '    result = b.restore_backup(Path(' + repr(str(self.new)) + '), sys.stdin.buffer, b.restore_decision(sys.argv[2]))\n'
+            '    print(json.dumps(result))\n'
             'else:\n    raise SystemExit(2)\n')
         for script in ('upload.php', 'download.php'):
             code = (SCRIPTS / script).read_text(encoding='utf-8')
@@ -78,7 +82,7 @@ class BackupHTTP(unittest.TestCase):
             self.assertNotIn('/var/www/sudoscript.sh restore_settings', code)
             (self.work / script).write_text(code, encoding='utf-8')
 
-    def request(self, script, query, data=None, mime='', logged=True, large_multipart=False):
+    def request(self, script, query, data=None, mime='', logged=True, large_multipart=False, headers=None):
         limit = '20M' if large_multipart else '8M'
         args = [PHP, '-d', 'cgi.force_redirect=0', '-d', 'display_errors=0',
                 '-d', 'disable_functions=exec,shell_exec,system,passthru,popen',
@@ -93,6 +97,8 @@ class BackupHTTP(unittest.TestCase):
                    DOCUMENT_ROOT=str(self.work), SCRIPT_FILENAME=str(self.work / script),
                    SCRIPT_NAME='/' + script, QUERY_STRING=query, SERVER_ADDR='127.0.0.1',
                    TMPDIR=str(self.work), HTTP_COOKIE='PHPSESSID=' + self.session if logged else '')
+        if headers:
+            env.update(headers)
         if data is not None:
             env.update(CONTENT_TYPE=mime, CONTENT_LENGTH=str(len(data)))
         proc = subprocess.Popen(args, cwd=str(self.work), env=env, stdin=subprocess.PIPE,
@@ -144,6 +150,51 @@ class BackupHTTP(unittest.TestCase):
         self.assertIn('wiederhergestellt', unquote(hdr['location']))
         self.assertEqual(self.target.read_bytes(), self.preset)
         self.assertEqual(digest((self.new / 'media' / TRACK).read_bytes()), digest(audio))
+
+    def test_browser_json_and_invalid_choice_header(self):
+        write(self.old / 'media' / TRACK, b'fixture')
+        _, _, archive = self.request('download.php', 'file=settings')
+        headers = {'HTTP_ACCEPT': 'application/json', 'HTTP_X_INNOTUNE_MAPPING': 'invalid json'}
+        status, _, text = self.request('upload.php', 'settings_upload', archive, 'application/zip', headers=headers)
+        self.assertEqual(status, 400, text)
+        self.assertIn('USB-Zuordnung', json.loads(text)['message'])
+        self.assertEqual(self.target.read_bytes(), b'initial target')
+        del headers['HTTP_X_INNOTUNE_MAPPING']
+        status, response, text = self.request('upload.php', 'settings_upload', archive, 'application/zip', headers=headers)
+        self.assertEqual(status, 200, text)
+        self.assertTrue(response['content-type'].startswith('application/json'))
+        self.assertIn('wiederhergestellt', json.loads(text)['message'])
+        self.assertEqual(self.target.read_bytes(), self.preset)
+
+    def test_browser_pauses_for_usb_choice_and_reuses_uploaded_file(self):
+        prefix = '/devices/platform/ff540000.usb/usb1/1-1'
+        ports = ['sndc01;' + prefix + '/1-1.2/1-1.2:1.0/sound/card',
+                 'sndc04;' + prefix + '/1-1.3/1-1.3:1.0/sound/card']
+        settings = self.old / 'opt/innotune/settings'
+        for name in ('mapping.txt', 'mapping_current.txt'):
+            write(settings / name, ('\n'.join(ports) + '\n').encode())
+        write(settings / 'settings_player/dev01.txt', b'1\nRoom A\n')
+        write(settings / 'settings_player/dev04.txt', b'1\nRoom B\n')
+        write(self.old / 'media' / TRACK, b'fixture')
+        new_port = '/devices/platform/axi/usb2/2-4/2-4.7/2-4.7:1.0/sound/card'
+        write(self.work / 'ports.json', json.dumps([new_port]).encode())
+        _, _, archive = self.request('download.php', 'file=settings')
+        headers = {'HTTP_ACCEPT': 'application/json'}
+        status, _, text = self.request('upload.php', 'settings_upload', archive, 'application/zip', headers=headers)
+        self.assertEqual(status, 200, text)
+        plan = json.loads(text)
+        self.assertEqual(plan['state'], 'needs_mapping')
+        self.assertEqual(len(plan['ports']), 1)
+        self.assertEqual(self.target.read_bytes(), b'initial target')
+        port = plan['ports'][0]
+        self.assertIn('04', port['zones'])
+        headers['HTTP_X_INNOTUNE_MAPPING'] = json.dumps({'token': plan['token'], 'choices': {port['id']: '04'}})
+        status, _, text = self.request('upload.php', 'settings_upload', archive, 'application/zip', headers=headers)
+        self.assertEqual(status, 200, text)
+        self.assertIn('1 von 1 Amp zugeordnet (04)', json.loads(text)['message'])
+        self.assertEqual(self.target.read_bytes(), self.preset)
+        current = (self.new / 'opt/innotune/settings/mapping_current.txt').read_text()
+        self.assertIn('sndc04;' + new_port, current)
 
     def test_denied_and_invalid_requests_preserve_target(self):
         status, _, _ = self.request('download.php', 'file=settings', logged=False)

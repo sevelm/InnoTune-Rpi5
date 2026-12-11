@@ -24,9 +24,9 @@ def read_optional(path):
         return ""
 
 
-def discover_cards():
+def discover_cards(sysfs=SYS, proc_asound=PROC_ASOUND):
     cards = {}
-    for link in (SYS / "class/sound").glob("card[0-9]*"):
+    for link in (sysfs / "class/sound").glob("card[0-9]*"):
         match = CARD.fullmatch(link.name)
         if match is None:
             continue
@@ -41,10 +41,10 @@ def discover_cards():
             else:
                 continue
             if (vendor.lower(), product.lower()) not in CODECS:
-                stream = read_optional(PROC_ASOUND / link.name / "stream0")
+                stream = read_optional(proc_asound / link.name / "stream0")
                 if "burr-brown" not in stream.lower():
                     continue
-            path = "/" + device.relative_to(SYS).as_posix().removesuffix(match[1])
+            path = "/" + device.relative_to(sysfs).as_posix().removesuffix(match[1])
             if CARD_PATH.fullmatch(path):
                 cards[path] = alias
         except FileNotFoundError:

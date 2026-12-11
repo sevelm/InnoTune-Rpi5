@@ -2,7 +2,9 @@
 """Transfer InnoTune settings, saved MPD playlists and their local audio files."""
 from __future__ import print_function
 
+import base64
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -301,7 +303,115 @@ def usb_rules(mapping, board):
             '90-usb-audio-log-remove.rules': ('\n'.join(remove) + '\n').encode()}
 
 
-def plans(archive, entries, root):
+def trusted_module(name, path):
+    # -I deliberately excludes application directories from sys.path.
+    spec = importlib.util.spec_from_file_location(name, str(path))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def usb_snapshot(root):
+    base = Path(__file__).resolve().parents[2]
+    sound = trusted_module('innotune_soundcard', base / 'usr/local/lib/innotune/show_soundcard.py')
+    cards = sound.discover_cards(root / 'sys', root / 'proc/asound')
+    existing = root / 'opt/innotune/settings/mapping.txt'
+    existing_chain(existing, root)
+    try:
+        with regular(existing) as f:
+            data = f.read(65537)
+        require(len(data) <= 65536, 'Lokale USB-Zuordnung zu groß')
+        mapping_hash = fingerprint(data)
+    except FileNotFoundError:
+        mapping_hash = None
+    return sorted(cards), mapping_hash
+
+
+def restore_decision(encoded):
+    require(len(encoded) <= 11000, 'USB-Auswahl zu groß')
+    data = json.loads(base64.b64decode(encoded, validate=True).decode('utf-8'))
+    require(isinstance(data, dict) and (not data or set(data) == {'token', 'choices'}),
+            'Ungültige USB-Auswahl')
+    if data:
+        choices = data['choices']
+        require(isinstance(data['token'], str) and re.fullmatch(r'[0-9a-f]{64}', data['token'])
+                and isinstance(choices, dict) and len(choices) <= 10, 'Ungültige USB-Auswahl')
+        if choices != {'action': 'later'}:
+            require(all(re.fullmatch(r'P(?:[1-9]|10)', key) and isinstance(zone, str)
+                        and re.fullmatch(r'(?:0[1-9]|10)', zone) for key, zone in choices.items()),
+                    'Ungültige Geräte- oder Zonennummer')
+    return data
+
+
+def port_profiles(root, archive, entries):
+    """Names and free zone slots as they will exist after this restore."""
+    zones = {}
+    for number in range(1, 11):
+        zone = format(number, '02d')
+        name = 'settings_player/dev{}.txt'.format(zone)
+        if name in entries:
+            with archive.open(entries[name]) as f:
+                data = f.read(2048)
+        else:
+            path = root / 'opt/innotune/settings' / name
+            existing_chain(path, root)
+            try:
+                with regular(path) as f:
+                    data = f.read(2048)
+            except FileNotFoundError:
+                data = b'0\n'
+        lines = data.decode('utf-8', 'replace').splitlines()
+        mode = lines[0].strip() if lines else ''
+        label = ''
+        if len(lines) >= 4 and mode == '2':
+            label = ' / '.join(s.strip()[:80] for s in lines[2:4] if s.strip())
+        elif len(lines) >= 2 and mode == '1':
+            label = lines[1][:160]
+        zones[zone] = (mode, label)
+    return zones
+
+
+def migrate_ports(root, archive, entries, saved, decision, archive_hash):
+    matcher = trusted_module('innotune_usb_restore', Path(__file__).with_name('innotune_usb_restore.py'))
+    snapshot = usb_snapshot(root)
+    paths = snapshot[0]
+    cards = dict.fromkeys(paths, '')
+    previous = archive.read(entries['mapping_current.txt']) if 'mapping_current.txt' in entries else None
+    profiles = port_profiles(root, archive, entries)
+    free = {zone for zone, (mode, _) in profiles.items() if mode == '0'}
+    token = fingerprint(json.dumps([archive_hash, snapshot, profiles], sort_keys=True,
+                                  separators=(',', ':')).encode())
+    report, mapping, online = matcher.match_usb(saved, previous, cards, extra_zones=free)
+    port_ids = {path: 'P{}'.format(i) for i, path in enumerate(paths, 1)}
+    pending = report['pending']
+    if decision and decision['choices'] == {'action': 'later'}:
+        return {'state': 'deferred'}, None, None, None
+    stale = bool(decision and decision['token'] != token)
+    if stale or (report['status'] == 'choice' and not decision):
+        zones = report['zones']
+        return {
+            'state': 'needs_mapping', 'token': token, 'stale': stale,
+            'ports': [{'id': port_ids[p['port']], 'label': p['label'], 'zones': zones}
+                      for p in pending] if paths else [],
+            'zones': {z: profiles[z][1] or ('Frei (deaktiviert)' if z in report.get('extra', []) else '')
+                      for z in zones} if paths else {},
+            'canApply': bool(paths) and len(zones) >= len(pending) and
+                        (bool(pending) or report['status'] == 'matched')
+        }, None, None, None
+    if decision:
+        choices = decision['choices']
+        require(set(choices) == {port_ids[p['port']] for p in pending}, 'USB-Auswahl unvollständig')
+        if pending:
+            selected = {p['port']: choices[port_ids[p['port']]] for p in pending}
+            report, mapping, online = matcher.match_usb(saved, previous, cards, selected, extra_zones=free)
+    require(report['status'] == 'matched' and mapping is not None and online is not None,
+            'USB-Zuordnung unvollständig')
+    return {'state': 'applied', 'assigned': sorted(report['assigned'].values()),
+            'reserved': sorted(report['reserved']), 'unplaced': sorted(report.get('unplaced', [])),
+            'deferred': False}, mapping, online, snapshot
+
+
+def plans(archive, entries, root, decision):
     settings, playlists, music = layout(root)
     points = mounts(root)
     manifest = None
@@ -318,6 +428,11 @@ def plans(archive, entries, root):
     requested = set()
     list_names = set()
     result = {}
+    summary = {'state': 'applied', 'assigned': [], 'reserved': [], 'deferred': False}
+    snapshot = None
+    archive_id = hashlib.sha256()
+    if manifest:
+        archive_id.update(archive.read(entries[MANIFEST]))
 
     def put(path, data, role):
         require(path not in result, 'Mehrdeutiges Sicherungsziel')
@@ -334,6 +449,7 @@ def plans(archive, entries, root):
             h = hashlib.sha256()
             for block in iter(lambda: inp.read(65536), b''):
                 h.update(block)
+        archive_id.update(n.encode('utf-8') + b'\0' + h.digest())
         if manifest:
             require(h.hexdigest() == manifest['files'][n], 'Inhalt stimmt nicht mit Sicherung überein')
         if n.startswith(LISTS):
@@ -367,13 +483,30 @@ def plans(archive, entries, root):
         for path in list_files(playlists):
             if path.name not in list_names:
                 put(path, None, 'playlist')
-    if same_board and 'mapping.txt' in entries:
-        mapping = archive.read(entries['mapping.txt'])
-        rules = usb_rules(mapping, from_board)
+    mapping = None
+    current = None
+    target_board = model(root)
+    if 'mapping.txt' in entries and (same_board or target_board.startswith('Raspberry Pi 5')):
+        raw = archive.read(entries['mapping.txt'])
+        # Older archives sometimes omit the model. Recognise their actual USB
+        # port syntax, then let the matcher validate every path independently.
+        has_port_info = bool(re.search(br'^sndc(?:0[1-9]|10);/devices/[^\r\n]+/usb[0-9]+/', raw, re.M))
+        if target_board.startswith('Raspberry Pi 5') and has_port_info:
+            summary, mapping, current, snapshot = migrate_ports(
+                root, archive, entries, raw, decision, archive_id.hexdigest())
+        elif target_board.startswith('Raspberry Pi 5') and raw.strip() and from_board:
+            raise ValueError('USB-Anschlüsse in der Sicherung nicht lesbar.')
+        elif same_board and not target_board.startswith('Raspberry Pi 5'):
+            mapping = raw
+            if 'mapping_current.txt' in entries:
+                current = archive.read(entries['mapping_current.txt'])
+    if decision and summary['state'] == 'applied':
+        require(snapshot is not None, 'Diese USB-Auswahl gehört zu einer anderen Sicherung.')
+    if mapping is not None:
+        rules = usb_rules(mapping, model(root))
         put(settings / 'mapping.txt', mapping, 'settings')
-        if 'mapping_current.txt' in entries:
-            current = archive.read(entries['mapping_current.txt'])
-            usb_rules(current, from_board)
+        if current is not None:
+            usb_rules(current, model(root))
             put(settings / 'mapping_current.txt', current, 'settings')
         for n, data in rules.items():
             put(settings / n, data, 'settings')
@@ -382,16 +515,19 @@ def plans(archive, entries, root):
     if 'knx.txt' in entries and knxd.exists():
         existing_chain(knxd, root)
         put(knxd, knxd_config(archive.read(entries['knx.txt']), knxd), 'system')
-    return result, manifest
+    return result, manifest, summary, snapshot
 
 
-def restore_backup(root, stream):
+def restore_backup(root, stream, decision=None, preview=False):
     root = Path(root)
     stream.seek(0, os.SEEK_END)
     require(stream.tell() <= ARCHIVE_LIMIT, 'Sicherung übersteigt 128 MiB')
     stream.seek(0)
     with zipfile.ZipFile(stream) as archive:
-        plan, manifest = plans(archive, archive_members(archive), root)
+        plan, manifest, summary, snapshot = plans(archive, archive_members(archive), root, decision)
+        if preview or summary['state'] != 'applied':
+            require(decision is not None or preview, 'USB-Anschlüsse bitte im Webinterface zuordnen.')
+            return summary
         settings, playlists, music = layout(root)
         staged = {}
         previous = {}
@@ -445,6 +581,9 @@ def restore_backup(root, stream):
                     os.unlink(backup)
                     os.link(str(target), backup)
                     previous[target] = backup
+            if snapshot is not None:
+                require(snapshot == usb_snapshot(root),
+                        'USB-Anschlüsse wurden während der Wiederherstellung verändert. Bitte erneut prüfen.')
             for target in sorted(plan, key=str):
                 existing_chain(target, root)
                 prior = previous.get(target)
@@ -468,12 +607,15 @@ def restore_backup(root, stream):
             for d in reversed(created):
                 if not any(d.iterdir()):
                     d.rmdir()
-    return manifest
+    return manifest if decision is None else summary
 
 
 def main():
     import fcntl
-    require(sys.argv[1:] in (['export'], ['restore']), 'Unbekannter Sicherungsbefehl')
+    args = sys.argv[1:]
+    require(args == ['export'] or (args[:1] == ['restore'] and len(args) in (1, 2)),
+            'Unbekannter Sicherungsbefehl')
+    decision = restore_decision(args[1]) if len(args) == 2 else None
     os.umask(0o077)
     with os.fdopen(os.open('/run/lock/innotune-settings-backup.lock', os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), 'r+b') as lock:
         require(os.fstat(lock.fileno()).st_uid == 0 and stat.S_ISREG(os.fstat(lock.fileno()).st_mode), 'Ungültige Sperrdatei')
@@ -488,15 +630,17 @@ def main():
                 shutil.copyfileobj(staging, sys.stdout.buffer)
         else:
             if sys.stdin.buffer.seekable():
-                manifest = restore_backup(Path('/'), sys.stdin.buffer)
+                result = restore_backup(Path('/'), sys.stdin.buffer, decision)
             else:
                 with tempfile.TemporaryFile() as staging:
                     for data in iter(lambda: sys.stdin.buffer.read(65536), b''):
                         require(staging.tell() + len(data) <= ARCHIVE_LIMIT, 'Sicherung übersteigt 128 MiB')
                         staging.write(data)
                     staging.seek(0)
-                    manifest = restore_backup(Path('/'), staging)
-            if manifest:
+                    result = restore_backup(Path('/'), staging, decision)
+            if decision is not None:
+                print(json.dumps(result, ensure_ascii=True))
+            if (decision is None and result) or (decision is not None and result['state'] == 'applied'):
                 try:
                     subprocess.run(['/usr/bin/mpc', 'update'], stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL, timeout=5)
