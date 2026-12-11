@@ -6,6 +6,7 @@ import mmap
 import os
 from pathlib import Path
 import struct
+import subprocess
 import tempfile
 import unittest
 
@@ -73,6 +74,24 @@ class EqualizerTests(unittest.TestCase):
             self.assertEqual(eq.reset('02', self.player), {'ok': True})
             self.assertEqual(live[:], self.neutral)
             self.assertEqual(p.stat().st_ino, os.fstat(f.fileno()).st_ino)
+
+    def test_pcm_opens_after_repair(self):
+        p = self.profile('01')
+        p.write_bytes(self.legacy())
+        config = self.player / 'asound.conf'
+        config.write_text('pcm.sink { type null }\n'
+                          f'pcm.eq {{ type equal controls "{p}" slave.pcm "sink" }}\n'
+                          'pcm.player { type plug slave.pcm "eq" }\n')
+        command = ['/usr/bin/aplay', '-q', '-D', 'player', '-t', 'raw',
+                   '-f', 'S16_LE', '-r', '44100', '-c', '2']
+        options = dict(input=bytes(17640), capture_output=True, timeout=5,
+                       env={'LC_ALL': 'C', 'ALSA_CONFIG_PATH': str(config)})
+        broken = subprocess.run(command, **options)
+        self.assertNotEqual(broken.returncode, 0)
+        self.assertIn(b'wrong length', broken.stderr)
+        self.assertEqual(eq.reset('01', self.player), {'ok': True})
+        fixed = subprocess.run(command, **options)
+        self.assertEqual(fixed.returncode, 0, fixed.stderr)
 
     def test_reject_inactive_links_and_invalid_zone_names(self):
         other = self.player / 'another-file'
