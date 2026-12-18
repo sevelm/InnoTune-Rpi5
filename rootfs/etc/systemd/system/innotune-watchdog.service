@@ -1,0 +1,13 @@
+[Unit]
+Description=InnoTune component health and selective recovery
+After=innotune-players.service
+
+[Service]
+Type=oneshot
+RuntimeDirectory=innotune
+RuntimeDirectoryPreserve=yes
+RuntimeDirectoryMode=0755
+ExecStart=/usr/bin/python3 -I /usr/local/lib/innotune/watchdog.py --run
+TimeoutStartSec=45
+UMask=0022
+Nice=10

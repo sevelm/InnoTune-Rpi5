@@ -84,10 +84,17 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
         changed: false,
         next: false
     };
-    $scope.knx = {type: 1, changed: false};
+    $scope.knx = {};
+    $scope.knxForm = {loaded: false, busy: false, changed: false, interfaces: []};
+    $scope.knxDiscovery = {busy: false, searched: false, devices: []};
+    $scope.knxDiag = {busy: false, data: null};
+    $scope.knxModes = {usb: 'USB', routing: 'KNX/IP-Routing', tunnel: 'KNX/IP-Tunneling'};
+    $scope.knxServiceStates = {active: 'Läuft', inactive: 'Gestoppt', failed: 'Fehler',
+        activating: 'Startet', deactivating: 'Stoppt', reloading: 'Lädt neu'};
+    $scope.knxUsb = {devices: [], models: [], busy: false, loaded: false, error: ''};
     $scope.knxinstalled = false;
     $scope.knxversion = "";
-    $scope.knxAddressPattern = /^(?:[0-9]{1,3}\.){2}[0-9]{1,3}$/;
+    $scope.knxAddressPattern = /^(?:[0-9]|1[0-5])\.(?:[0-9]|1[0-5])\.(?:[0-9]|[1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|25[0-5])$/;
     $scope.knxGroupPattern = /^(?:[0-9]{1,3}\/){2}[0-9]{1,3}$/;
     $scope.updatestatus = '';
 
@@ -388,12 +395,48 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
             });
     };
 
-    $scope.saveKnxSettings = function() {
-        $http.get('api/helper.php?setknx&address=' + $scope.knx.address +
-                    '&mode=' + $scope.knx.type)
-              .success(function () {
-                  $scope.knx.changed = false;
-              });
+    function knxSettingsReceived(data) {
+        if (!data || !data.settings || ['1', '2', '3'].indexOf(data.settings.type) < 0 ||
+                !Array.isArray(data.interfaces)) return false;
+        $scope.knx = data.settings;
+        $scope.knxForm.interfaces = data.interfaces;
+        $scope.knxForm.running = data.running;
+        $scope.knxForm.loaded = true;
+        $scope.knxForm.changed = false;
+        return true;
+    }
+
+    $scope.editKnxConnection = function () {
+        $scope.knxForm.changed = true;
+        $scope.knxForm.message = '';
+        $scope.knxForm.error = '';
+    };
+
+    $scope.saveKnxSettings = function(valid) {
+        var state = $scope.knxForm, draft = $scope.knx;
+        if (!valid || !state.loaded || state.busy || !state.changed) return;
+        var settings = {type: draft.type, address: draft.address};
+        if (draft.type !== '1') settings.port = draft.port;
+        if (draft.type === '2') {
+            settings.multicast = draft.multicast;
+            settings.interface = draft.interface;
+        } else if (draft.type === '3') {
+            settings.gateway = draft.gateway;
+            settings.nat = draft.nat;
+        }
+        state.busy = true;
+        state.error = '';
+        state.message = '';
+        $http.post('api/knx_connection.php', settings, {headers: {'X-InnoTune-Action': 'knx-connection'}})
+            .then(function (response) {
+                if (knxSettingsReceived(response.data)) {
+                    state.message = 'Gespeichert. Mit „Start“ wird die gespeicherte Verbindung verwendet.';
+                } else {
+                    state.error = 'Die gespeicherte Verbindung konnte nicht bestätigt werden.';
+                }
+            }, function (response) {
+                state.error = response.data && response.data.error || 'Speichern fehlgeschlagen.';
+            }).finally(function () { state.busy = false; });
     };
 
     $scope.saveKnxCmd = function() {
@@ -485,17 +528,118 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     };
 
     $scope.getKnxSettings = function() {
-        $http.get('api/helper.php?getknx')
-              .success(function (csv) {
-                var data = csv.split(';');
-                $scope.knx.type = data[0];
-                $scope.knx.address = data[1];
-                $scope.knx.running = data[2];
-                $scope.knx.current = data[3];
-                $scope.knx.interfaces = data[4];
-                $scope.getKnxCmds();
-              });
-      $scope.getKnxProcess();
+        var state = $scope.knxForm;
+        if (state.busy) return;
+        state.busy = true;
+        state.loaded = false;
+        state.error = '';
+        state.message = '';
+        $scope.knxDiscovery = {busy: false, searched: false, devices: []};
+        $http.get('api/knx_connection.php').then(function (response) {
+            if (!knxSettingsReceived(response.data)) state.error = 'Ungültige KNX-Verbindungseinstellungen.';
+        }, function (response) {
+            state.error = response.data && response.data.error || 'KNX-Einstellungen konnten nicht geladen werden.';
+        }).finally(function () { state.busy = false; });
+        $scope.getKnxCmds();
+        $scope.refreshKnxStatus();
+    };
+
+    $scope.refreshKnxStatus = function () {
+        var status = $scope.knxDiag;
+        if (status.busy) return;
+        status.busy = true;
+        status.error = '';
+        $scope.getKnxProcess();
+        $http.get('api/knx_status.php').then(function (response) {
+            if (response.data && typeof response.data.service === 'string') {
+                status.data = response.data;
+            } else {
+                status.data = null;
+                status.error = 'Der KNX-Verbindungsstatus ist nicht verfügbar.';
+            }
+        }, function () {
+            status.data = null;
+            status.error = 'Der KNX-Verbindungsstatus ist nicht verfügbar.';
+        }).finally(function () { status.busy = false; });
+    };
+
+    $scope.findKnxGateways = function () {
+        var search = $scope.knxDiscovery;
+        if (search.busy || $scope.knx.type === '1') return;
+        search.busy = true;
+        search.searched = false;
+        search.devices = [];
+        search.error = '';
+        $http.post('api/knx_discover.php', {}, {headers: {'X-InnoTune-Action': 'knx-discover'}})
+            .then(function (response) {
+                if (response.data && Array.isArray(response.data.devices)) {
+                    search.devices = response.data.devices;
+                    search.searched = true;
+                } else {
+                    search.error = 'Die KNX/IP-Suche konnte nicht abgeschlossen werden.';
+                }
+            }, function (response) {
+                search.error = response.data && response.data.error || 'Die KNX/IP-Suche ist fehlgeschlagen.';
+            }).finally(function () { search.busy = false; });
+    };
+
+    $scope.knxGatewayFits = function (device) {
+        return ($scope.knx.type === '2' && device.routing && !!device.multicast) ||
+            ($scope.knx.type === '3' && device.tunneling && !!device.ip);
+    };
+
+    $scope.pickKnxGateway = function (device) {
+        if (!$scope.knxGatewayFits(device) || $scope.knxForm.busy) return;
+        if ($scope.knx.type === '2') {
+            $scope.knx.multicast = device.multicast;
+        } else {
+            $scope.knx.gateway = device.ip;
+            $scope.knx.port = device.port || 3671;
+        }
+        $scope.editKnxConnection();
+    };
+
+    function loadKnxUsb(request, fallback) {
+        var state = $scope.knxUsb;
+        state.busy = true;
+        state.error = '';
+        state.loaded = false;
+        request.then(function (response) {
+            var data = response.data;
+            if (!data || !Array.isArray(data.devices) || !Array.isArray(data.models)) {
+                state.error = fallback;
+                return;
+            }
+            state.devices = data.devices;
+            state.models = data.models;
+            state.loaded = true;
+        }, function (response) {
+            state.error = response.data && response.data.error || fallback;
+        }).finally(function () {
+            state.busy = false;
+        });
+    }
+
+    $scope.refreshKnxUsb = function () {
+        if (!$scope.knxUsb.busy) {
+            loadKnxUsb($http.get('api/knx_usb.php'), 'Die KNX-USB-Geräteliste konnte nicht geladen werden.');
+        }
+    };
+
+    $scope.grantKnxUsb = function (device, event) {
+        var confirm = $mdDialog.confirm()
+            .title('USB-Modell für KNX freigeben?')
+            .textContent(device.name + ' (' + device.vendor + ':' + device.product +
+                ') dauerhaft für den KNX-Dienst freigeben.')
+            .targetEvent(event)
+            .ok('Freigeben')
+            .cancel('Abbrechen');
+        $mdDialog.show(confirm).then(function () {
+            if ($scope.knxUsb.busy) return;
+            var request = $http.post('api/knx_usb.php', {vendor: device.vendor, product: device.product},
+                {headers: {'X-InnoTune-Action': 'knx-usb'}});
+            loadKnxUsb(request, 'Die USB-Freigabe konnte nicht bestätigt werden. Bitte aktualisiere die Geräteliste.');
+        });
     };
 
     $scope.getKnxCmds = function() {
@@ -534,19 +678,30 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
               });
     };
 
-    $scope.restartKnx = function() {
-        $http.get('api/helper.php?startknx=1')
-              .success(function () {
-                  $scope.getKnxSettings();
-              });
-    };
+    function runKnx(start) {
+        var state = $scope.knxForm;
+        if (state.busy || !state.loaded || (start && state.changed)) return;
+        state.busy = true;
+        state.error = '';
+        state.message = '';
+        $http.post('api/knx_connection.php', {action: start ? 'start' : 'stop'},
+            {headers: {'X-InnoTune-Action': 'knx-connection'}}).then(function (response) {
+            if (response.data && typeof response.data.running === 'boolean') {
+                state.running = response.data.running;
+            } else {
+                state.error = 'Die Ausführung des KNX-Schaltbefehls konnte nicht bestätigt werden.';
+            }
+        }, function (response) {
+            state.error = response.data && response.data.error ||
+                'KNX-Schaltbefehl fehlgeschlagen. Bitte den Verbindungsstatus prüfen.';
+        }).finally(function () {
+            state.busy = false;
+            $scope.refreshKnxStatus();
+        });
+    }
 
-    $scope.stopKnx = function() {
-        $http.get('api/helper.php?startknx=0')
-              .success(function () {
-                  $scope.getKnxSettings();
-              });
-    };
+    $scope.restartKnx = function () { runKnx(true); };
+    $scope.stopKnx = function () { runKnx(false); };
 
     $scope.checkKnx = function() {
         $http.get('api/helper.php?checkknx')
@@ -561,9 +716,12 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     };
 
     $scope.getKnxProcess = function() {
+        $scope.knxprocess.loaded = false;
         $http.get('api/helper.php?getknxprocess')
               .success(function (data) {
-                  var array = data.replace("\n", "").split(";");
+                  if (typeof data !== 'string' || !/^\s*\d+\s*;\s*\d+\s*;\s*\d+\s*$/.test(data)) return;
+                  var array = data.trim().split(";").map(Number);
+                  $scope.knxprocess.loaded = true;
                   $scope.knxprocess.knxd = array[0];
                   $scope.knxprocess.listener = array[1];
                   $scope.knxprocess.callback = array[2];
@@ -2255,6 +2413,88 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     $interval($scope.checkEqStatus, 60000);
     $scope.getDevices();
     $scope.getLogPorts();
+});
+
+app.controller('KnxBusMonitorController', function ($scope, $window) {
+    var monitor = $scope.monitor = {state: 'idle', rows: [], source: '', destination: '', error: ''};
+    var stream = null;
+    var releaseScope;
+    var nextId = 0;
+    var operations = {Write: 'Schreiben', Read: 'Lesen', Response: 'Antwort'};
+
+    $scope.matchesKnxAddress = function (row) {
+        return (!monitor.source || row.source === monitor.source.trim()) &&
+            (!monitor.destination || row.destination === monitor.destination.trim());
+    };
+
+    function stop() {
+        if (stream) {
+            stream.onmessage = null;
+            stream.onerror = null;
+            stream.close();
+            stream = null;
+            $window.removeEventListener('pagehide', leavePage);
+            releaseScope();
+        }
+        monitor.state = 'stopped';
+    }
+
+    function leavePage() {
+        stop();
+        $scope.$applyAsync();
+    }
+
+    $scope.stopBusMonitor = stop;
+    $scope.startBusMonitor = function () {
+        if (stream) return;
+        monitor.error = '';
+        if (!$window.EventSource) {
+            monitor.error = 'Dieser Browser unterstützt den Live-Busmonitor nicht.';
+            return;
+        }
+        var current = new $window.EventSource('api/knx_monitor.php');
+        stream = current;
+        monitor.rows = [];
+        monitor.state = 'starting';
+        releaseScope = $scope.$on('$destroy', stop);
+        $window.addEventListener('pagehide', leavePage);
+
+        function fail(message) {
+            if (stream !== current) return;
+            stop();
+            monitor.error = message;
+            $scope.$applyAsync();
+        }
+
+        current.onmessage = function (event) {
+            if (stream !== current) return;
+            var data;
+            try {
+                data = JSON.parse(event.data);
+            } catch (e) {
+                fail('Der Busmonitor hat eine ungültige Antwort empfangen.');
+                return;
+            }
+            if (!data || data.type === 'heartbeat') return;
+            if (data.type === 'error') {
+                fail(data.message || 'Die KNX-Telegramme konnten nicht gelesen werden.');
+                return;
+            }
+            if (data.type === 'telegram') {
+                data.id = ++nextId;
+                data.operation = operations[data.operation] || data.operation;
+                monitor.rows.unshift(data);
+                if (monitor.rows.length > 120) monitor.rows.pop();
+            } else if (data.type !== 'ready') {
+                return;
+            }
+            monitor.state = 'live';
+            $scope.$applyAsync();
+        };
+        current.onerror = function () {
+            fail('Die Verbindung zum Busmonitor wurde unterbrochen. Bitte starte ihn erneut.');
+        };
+    };
 });
 
 if (!String.prototype.startsWith) {

@@ -1,5 +1,11 @@
 #!/bin/bash
 
+# Never let background players inherit the configuration lock.
+if [[ ${INNOTUNE_PLAYER_LOCK:-} != 1 ]]; then
+    exec flock --close /run/innotune-players.lock env INNOTUNE_PLAYER_LOCK=1 "$0" "$@"
+fi
+unset INNOTUNE_PLAYER_LOCK
+
 # InnoTune ARM64 runtime: hardware settings and card detection.
 . /etc/default/innotune
 innotune_card_present() { grep -qx "sndc$1" /proc/asound/card*/id 2>/dev/null; }
@@ -66,6 +72,7 @@ if [[ "$1" -ne "1" ]] && [[ "$1" -ne "2" ]] && [[ "$1" -ne "3" ]]; then
     # logitech media server
     LMS=$(cat /opt/innotune/settings/logitechmediaserver.txt | head -n1 | tail -n1)
     if [ $LMS == "1" ]; then
+        rm -f /run/innotune-lms-stopped
         /etc/init.d/logitechmediaserver restart # & sudo systemctl enable logitechmediaserver.service
         IPLMS="-s $(ip route show | grep 'src' | grep 'eth0' | awk '{print $9}')"
         START_PORT=10000
@@ -264,10 +271,5 @@ else
     done
 fi
 
-LMSWA=$(cat /opt/innotune/settings/lmswa.txt | head -n1 | tail -n1)
-if [ $LMSWA == "1" ]; then
-    echo "test"
-    sleep 5
-    printf "listen\n" | nc -q 87000 localhost 9090 | /var/www/lmslistener.sh > /dev/null 2>&1 &
-fi
+/var/www/sudoscript.sh lmswa sync
 exit 0

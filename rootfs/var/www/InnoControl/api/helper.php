@@ -137,7 +137,7 @@ function innotuneNetworkFields($keys) {
     return $fields;
 }
 
-function innotuneNetworkCommand($args, $input = null) {
+function innotuneCommand($args, $input = null) {
     $process = proc_open(array_merge(['/usr/bin/sudo', '/var/www/sudoscript.sh'], $args), [
         0 => ['pipe', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'a']
     ], $pipes);
@@ -163,9 +163,9 @@ if (isset($_GET['shnet'])) {
     header('Cache-Control: no-store');
     if (($_GET['format'] ?? '') === 'json') {
         header('Content-Type: application/json; charset=utf-8');
-        echo innotuneNetworkCommand(['shnet', 'json']);
+        echo innotuneCommand(['shnet', 'json']);
     } else {
-        echo innotuneNetworkCommand(['shnet', 'all']);
+        echo innotuneCommand(['shnet', 'all']);
     }
 }
 
@@ -178,16 +178,16 @@ if (isset($_GET['getshairplayinstance'])) {
 if (isset($_GET['wifi'])) {
     if (($_GET['format'] ?? '') === 'json') {
         header('Content-Type: application/json; charset=utf-8');
-        echo innotuneNetworkCommand(['listwifi', 'json']);
+        echo innotuneCommand(['listwifi', 'json']);
     } else {
-        echo innotuneNetworkCommand(['listwifi']);
+        echo innotuneCommand(['listwifi']);
     }
 }
 
 //test wifi with credentials
 if (isset($_GET['testwlan'])) {
     $fields = innotuneNetworkFields(['ssid', 'psk']);
-    $result = innotuneNetworkCommand(['wlanform_test'], $fields);
+    $result = innotuneCommand(['wlanform_test'], $fields);
     if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         header('Content-Type: application/json; charset=utf-8');
         echo $result;
@@ -217,10 +217,10 @@ if (isset($_GET['setnet'])) {
         http_response_code(500);
         exit;
     }
-    innotuneNetworkCommand(['wlanform_save'], [
+    innotuneCommand(['wlanform_save'], [
         'ssid' => $fields['ssid'], 'psk' => $fields['psk'], 'wlan' => $fields['wlan']
     ]);
-    innotuneNetworkCommand(['setnet']);
+    innotuneCommand(['setnet']);
 }
 
 if (isset($_GET['web_settings_set'])) {
@@ -853,7 +853,15 @@ if (isset($_GET['clearKnxCallback'])) {
 
 //start/stop knx
 if (isset($_GET['startknx'])) {
-    echo shell_exec("sudo /var/www/sudoscript.sh runknx " . $_GET['startknx']);
+    $knxAction = $_GET['startknx'];
+    if (!in_array($knxAction, ['0', '1'], true)) {
+        http_response_code(400);
+        exit;
+    }
+    exec('/usr/bin/sudo -n /var/www/sudoscript.sh runknx ' . $knxAction, $knxOutput, $knxResult);
+    if ($knxResult !== 0) {
+        http_response_code(503);
+    }
 }
 
 //get knx running
@@ -870,9 +878,19 @@ if (isset($_GET['getknxprocess'])) {
 
 //set knx settings
 if (isset($_GET['setknx'])) {
-    $address = $_GET['address'];
-    $mode = $_GET['mode'];
-    echo shell_exec("sudo /var/www/sudoscript.sh setknx \"$address\" \"$mode\"");
+    $address = $_GET['address'] ?? null;
+    $mode = $_GET['mode'] ?? null;
+    if (!is_string($address) || !preg_match('/\A[0-9]{1,2}\.[0-9]{1,2}\.[0-9]{1,3}\z/', $address)
+        || !in_array($mode, ['0', '1', '2'], true)) {
+        http_response_code(400);
+        exit;
+    }
+    exec('/usr/bin/sudo -n /var/www/sudoscript.sh setknx ' . escapeshellarg($address) . ' ' . escapeshellarg($mode),
+        $knxOutput, $knxResult);
+    if ($knxResult !== 0) {
+        http_response_code($knxResult === 2 ? 400 : 503);
+    }
+    echo implode("\n", $knxOutput);
 }
 
 //get knx commands
@@ -895,26 +913,27 @@ if (isset($_GET['setknxcmd'])) {
         $cmd = str_replace(" ", "+", $cmd);
     }
 
-    if (strpos($cmdoff, "00:00:00:") !== 0 && strpos($cmd, "voltrigger") !== 0) {
+    if (strpos($cmdoff, "00:00:00:") !== 0 && strpos($cmdoff, "voltrigger") !== 0) {
         $cmdoff = str_replace(" ", "+", $cmdoff);
     }
 
     if ("$type" == "2") {
-        echo shell_exec("sudo /var/www/sudoscript.sh setknxcmd \"$group\" \"$group|$type|$dimmertype|$cmd|$amp|$geteilt\"");
+        $row = "$group|$type|$dimmertype|$cmd|$amp|$geteilt";
     } else {
-        echo shell_exec("sudo /var/www/sudoscript.sh setknxcmd \"$group\" \"$group|$type|$cmd|$cmdoff|$next|$amp|$geteilt\"");
+        $row = "$group|$type|$cmd|$cmdoff|$next|$amp|$geteilt";
     }
+    echo innotuneCommand(['setknxcmd', $group, $row]);
 }
 
 //delete knx command
 if (isset($_GET['deleteknxcmd'])) {
     $group = $_GET['group'];
-    echo shell_exec("sudo /var/www/sudoscript.sh deleteknxcmd \"$group\"");
+    echo innotuneCommand(['deleteknxcmd', $group]);
 }
 
 //delete commands with empty addresses
 if (isset($_GET['deleteknxemptyaddr'])) {
-    shell_exec("sudo /var/www/sudoscript.sh deleteknxemptyaddr");
+    innotuneCommand(['deleteknxemptyaddr']);
 }
 
 //check if knxd is installed
@@ -940,7 +959,7 @@ if (isset($_GET['getknxradios'])) {
 //delete knx radio list entry
 if (isset($_GET['deleteknxradio'])) {
     $id = $_GET['id'];
-    shell_exec("sudo /var/www/sudoscript.sh deleteknxradio \"$id\"");
+    innotuneCommand(['deleteknxradio', $id]);
 }
 
 //save knx radio list entry
@@ -948,19 +967,19 @@ if (isset($_GET['saveknxradio'])) {
     $id = $_GET['id'];
     $name = $_GET['name'];
     $url = $_GET['url'];
-    shell_exec("sudo /var/www/sudoscript.sh saveknxradio \"$id\" \"|$id|$name|$url\"");
+    innotuneCommand(['saveknxradio', $id, "|$id|$name|$url"]);
 }
 
 //add knx radio list entry
 if (isset($_GET['addknxradio'])) {
     $name = $_GET['name'];
     $url = $_GET['url'];
-    shell_exec("sudo /var/www/sudoscript.sh addknxradio \"$name|$url\"");
+    innotuneCommand(['addknxradio', "$name|$url"]);
 }
 
 //reset list of knx radios
 if (isset($_GET['resetknxradios'])) {
-    shell_exec("sudo /var/www/sudoscript.sh resetknxradios");
+    innotuneCommand(['resetknxradios']);
 }
 
 //delete all generated tts sound files

@@ -31,7 +31,8 @@
 ################################################################################
 ################################################################################
 
-while read line ; do
+while IFS= read -r line; do
+    line=${line%$'\r'}
     IFS=' ' read -ra array <<< "$line"
     if [[ "${array[1]}" = "playlist" ]]; then
         if [[ "${array[2]}" = "open" ]] || [[ "${array[2]}" = "play" ]] || [[ "${array[2]}" = "add" ]] ||
@@ -43,8 +44,10 @@ while read line ; do
             if [[ "${array[3]}" = "http%3A%2F%2Fstream.radiocorp.nl%2Fweb11_mp3" ]] ||
                [[ "${array[3]}" = "http%3A%2F%2F19993.live.streamtheworld.com%2FWEB11_MP3_SC%3F" ]]; then
                 data="${array[0]}"
-                mac=${data//%3A/:}
-                printf "$mac playlist clear\nexit\n" | nc localhost 9090
+                mac=${data//%3[aA]/:}
+                if [[ $mac =~ ^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$ ]]; then
+                    printf '%s playlist clear\nexit\n' "$mac" | nc -w 3 127.0.0.1 9090
+                fi
             fi
             pretty=${line//%3A/:}
             pretty=${pretty//%2F//}

@@ -4,9 +4,15 @@
 
 Dieses Repository enthält die InnoTune-Software für den Raspberry Pi 5 und ist die Quelle für die Versionsprüfung in InnoControl.
 
+## Image und Updates
+
+`V.2026.12.18-001` ist der Ausgangsstand für das Pi-5-Image mit KNX-USB, KNX-IP, Busmonitor und Systemüberwachung. Die Systemdateien für diesen Stand werden beim Einrichten des Images übernommen. Ältere Testimages benötigen dafür einen gesonderten Abgleich.
+
+Der Update-Knopf vergleicht die Version in `version.txt` und übernimmt nur Änderungen an freigegebenen Programmdateien seit dem gespeicherten Git-Stand. Er installiert keine Systempakete und richtet keine Dienste ein. Änderungen etwa an `/etc/` stoppen das Update vor der ersten Änderung an den Programmdateien. Auch abweichende lokale Inhalte einer zu aktualisierenden Datei führen zum Abbruch.
+
 ## Serverupdate veröffentlichen
 
-1. Die geänderten Programmdateien unter [`rootfs/`](rootfs/) auf dem Branch `main` einchecken.
+1. Den Unterschied unter [`rootfs/`](rootfs/) zum letzten freigegebenen Stand prüfen. Nur die von `product_file()` in [update-server.py](rootfs/usr/local/lib/innotune/update-server.py) unterstützten Dateien über den Update-Knopf verteilen. Systemänderungen für eine neue Image-Basis separat einplanen.
 2. In [`version.txt`](version.txt) im Hauptverzeichnis die Version im Format `V.JJJJ.MM.TT-NNN` eintragen. Für den 10. Dezember 2026 lautet das erste Update `V.2026.12.10-001`, das zweite `V.2026.12.10-002`. Die Versionsdatei zusammen mit den fertigen Programmänderungen oder als letzten Commit auf `main` speichern.
 
 Unter **Dokumente → Auf Updates prüfen** vergleicht InnoControl die veröffentlichte Nummer mit der installierten Version in `/var/www/version.txt`. Bei einer neueren Version zeigt **Update installieren** an, was zur Bestätigung ansteht. Nach erfolgreicher Installation trägt der Pi die neue Versionsnummer selbst ein.
@@ -20,6 +26,21 @@ Für ein neues Image den Commit ausliefern, der die gewünschte `version.txt` fr
 Unter [`rootfs/`](rootfs/) sind die Dateien so angeordnet wie auf dem Pi. Beispielsweise entspricht `rootfs/var/www/` dem Verzeichnis `/var/www/` auf dem Gerät. Ein fertiges SD-Karten-Image ist derzeit noch ausständig.
 
 Bei der Erstinstallation benötigt das NetworkManager-Profil `/etc/NetworkManager/system-connections/innotune-lan-rescue.nmconnection` den Eigentümer `root:root` und die Rechte `0600`. Für die InnoTune-Regeln unter `/etc/sudoers.d/` gelten `root:root` und `0440`. Git speichert bei regulären Dateien nur das Ausführungsbit. `/etc/default/innotune` enthält die Standardwerte für eine Erstinstallation.
+
+## Systemüberwachung
+
+Unter **Meldungen → Systemüberwachung** stehen die letzte Prüfung, aktuelle Störungen und die letzten zwölf Änderungen seit dem Start. Die Oberfläche lädt den Stand alle 30 Sekunden. Nach 150 Sekunden ohne neue Prüfung erscheint eine Warnung.
+
+Für das Pi-5-Image die Dateien unter `rootfs/etc/systemd/system/` und `rootfs/etc/logrotate.d/` mit ausliefern und `innotune-watchdog.timer`, `logrotate.timer` sowie `xplhub.service` aktivieren. Das Skript `/etc/NetworkManager/dispatcher.d/80-innotune-xpl` benötigt `root:root` und `0755`. Die frühere Datei `/etc/cron.d/innotune` entfällt. Diese Systemdateien erfordern beim Wechsel von einem älteren Image eine gesonderte Umstellung. Der TXT-Updater akzeptiert nur die freigegebenen Programmverzeichnisse.
+
+- Der Timer startet nach 90 Sekunden und prüft dann ungefähr jede Minute. Der aktuelle Stand liegt unter `/run/innotune/watchdog.json` im RAM. InnoTune rotiert nur eigene Protokolle mit sieben Archivständen.
+- Nach drei aufeinanderfolgenden Fehlern ist pro Durchlauf höchstens ein gezielter Reparaturversuch möglich. Pro Prüfpunkt gelten mindestens drei Minuten Abstand und höchstens drei Versuche je Stunde. Während der ersten fünf Minuten, bei laufender Wartung, einem schreibgeschützten System oder aktuell erkannter Unterspannung setzt der Watchdog seine Reparaturen aus. Unmittelbar vor einem Eingriff prüft er die Spannung nochmals. Fehlt der Messwert, fällt der Eingriff aus.
+- Ein manueller Lyrion-Stopp in InnoControl bleibt bis zum Start über die Oberfläche, zur erneuten Player-Einrichtung oder zum Neustart erhalten. Ein ruhiger KNX-Bus löst keinen Neustart aus. Bei fehlender Verbindung prüft der Dienst KNX-Empfang und Rückmeldungen getrennt. Nur bereits in diesem Lauf erkannte USB-Karten lösen beim Abziehen einen Alarm aus. Fehlende Zuordnungen erscheinen in der Übersicht.
+- InnoTune kann ohne Loxone laufen. Die Überwachung fragt weder einen Miniserver noch ein Internetziel oder Gateway ab. Sie prüft bei lokalem Netz das Platzhalterbild der eigenen HTTP-Schnittstelle.
+- Der lokale xPL-Hub benötigt eine IPv4-Adresse auf `eth0`. Kommt die Verbindung erst nach dem Booten zustande, fordert NetworkManager den Start des inaktiven Hubs direkt an. Ein laufender Hub bleibt dabei unberührt. Der Watchdog prüft den Hub auf UDP-Port 3865 und kann ihn auch bei gestopptem Lyrion oder ausgeschaltetem Lyrion-Autostart wiederherstellen. Ein ausdrücklich deaktivierter xPL-Dienst bleibt deaktiviert.
+- Ein Start ohne Netzwerk ist zulässig. Der Verlust einer zuvor erkannten Verbindung führt zu einem Hinweis. Im Offline-Betrieb warten die Prüfungen für AirPlay, Spotify und xPL. KNX über USB, MPD und die lokale Lyrion-Steuerung werden weiter geprüft. Bei eingerichtetem KNX-IP weist die Oberfläche auf ein fehlendes lokales Netz hin.
+- Ein stehender Wiedergabezähler löst einen Hinweis aus. Aktive Line-In-Verbindungen werden wie bisher nach rund zwei Stunden neu synchronisiert. Die Prüfung kontrolliert lokale Schnittstellen und Prozesse. Sie kann weder hörbaren Ton noch die tatsächliche Lüfterdrehzahl oder die Verarbeitung im externen KNX- oder Loxone-Gerät bestätigen.
+- Mit `sudo python3 -I /usr/local/lib/innotune/watchdog.py --check` lässt sich ein Durchlauf ohne Reparaturen und ohne Änderung der Statusdatei ausführen. `systemctl status innotune-watchdog.timer` zeigt den nächsten Lauf, `journalctl -b -u innotune-watchdog.service` die Ereignisse. Der Hardware-Watchdog des Pi bleibt unabhängig davon aktiv.
 
 ## Native Helfer bauen
 

@@ -37,6 +37,12 @@
 ################################################################################
 ################################################################################
 
+# Serialize UI and watchdog changes. Background audio must not hold the lock.
+if [[ ${INNOTUNE_LINEIN_LOCK:-} != 1 ]]; then
+    exec flock --close /run/innotune-linein.lock env INNOTUNE_LINEIN_LOCK=1 "$0" "$@"
+fi
+unset INNOTUNE_LINEIN_LOCK
+
 # parameters
 # number of soundcard for output
 card_out=$1
@@ -57,6 +63,15 @@ if [[ $card_out == *"li"* || $card_out == *"re"* ]]; then
 	card_out=${card_out:0:2};
 fi
 
+
+[[ $card_out =~ ^(0[1-9]|10)$ && $modus =~ ^(li|re)?$ ]] || exit 2
+if [[ $5 == watchdog ]]; then
+    # Ignore a stale restart request if somebody changed or stopped Line-In.
+    mapfile -t current < "/opt/innotune/settings/status_line-in/line-in$modus$card_out.txt" || exit 1
+    [[ ${current[0]} == "$6" && ${current[1]} == "$7" && ${current[2]} == "$card_in" ]] || exit 0
+    [[ $card_in =~ ^(0[1-9]|10)$ ]] || exit 2
+    [[ $(head -n1 "/opt/innotune/settings/settings_player/dev$card_out.txt") == "$zone2" ]] || exit 0
+fi
 
 # retrieve process ids of possible running line-in processes
 USB_DEV=$(cat /opt/innotune/settings/settings_player/dev$card_out.txt | head -n1  | tail -n1)
@@ -79,8 +94,16 @@ fi
 
 # stop line-in if active
 if [ "$PID1" != "0" ] || [ "$PID2" != "0" ]; then
-    kill $PID1 $PID2
-	echo "$datetime killed processes P1: $PID1 P2: $PID2" >> /var/www/checkprocesses.log
+    # Stale and zero PIDs must never stop an unrelated process or process group.
+    for pid in "$PID1" "$PID2"; do
+        [[ $pid =~ ^[1-9][0-9]+$ && $pid != 1 && $(readlink "/proc/$pid/exe") == /usr/bin/aplay ]] || continue
+        mapfile -d '' -t args < "/proc/$pid/cmdline" || continue
+        [[ ${args[3]} == -D ]] || continue
+        if [[ ${args[4]} == "LineIn$modus$card_out" ]] ||
+           [[ -z $modus && $USB_DEV == 2 && ${args[4]} =~ ^LineIn(li|re)$card_out$ ]]; then
+            kill -TERM -- "$pid" 2>/dev/null || true
+        fi
+    done
     echo -e "0\n""0\n" > /opt/innotune/settings/status_line-in/line-in$modus$card_out.txt
 
     if [ "$modus" = "li" ]; then

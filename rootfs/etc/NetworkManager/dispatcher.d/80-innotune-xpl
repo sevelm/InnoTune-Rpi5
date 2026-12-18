@@ -1,0 +1,12 @@
+#!/bin/sh
+# A late LAN address can arrive after systemd skipped xPL during boot.
+case "$1:$2" in
+    eth0:up|eth0:dhcp4-change|eth0:reapply) ;;
+    *) exit 0 ;;
+esac
+
+# Leave running hubs alone. Failed units use the normal recovery limits.
+[ "$(systemctl show --value -p ActiveState xplhub.service)" = inactive ] || exit 0
+case "$(systemctl show --value -p UnitFileState xplhub.service)" in
+    enabled|enabled-runtime) exec systemctl --no-block start xplhub.service ;;
+esac

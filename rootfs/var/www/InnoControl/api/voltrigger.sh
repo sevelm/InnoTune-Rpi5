@@ -32,28 +32,42 @@
 ################################################################################
 ################################################################################
 
-current=$(printf "$1 mixer volume ?\nexit\n" | nc localhost 9090 | cut -d ' ' -f 4)
-echo "$1 $2 $current"
-i=$((1))
-multiplier=$((1))
-if [[ $2 = "u" ]]; then
-    while [[ $current -lt 100 ]]; do
-        new=$(($current+3*$multiplier))
-        current=$(printf "$1 mixer volume $new\nexit\n" | nc localhost 9090 | cut -d ' ' -f 4)
-        sleep .33
-        i=$(($i+1))
-        # if [[ $(($i%4)) -eq 0 ]]; then
-            # multiplier=$(($multiplier+1))
-        # fi
-    done
-else
-    while [[ $current -gt 0 ]]; do
-        new=$(($current-3*$multiplier))
-        current=$(printf "$1 mixer volume $new\nexit\n" | nc localhost 9090 | cut -d ' ' -f 4)
-        sleep .33
-        i=$(($i+1))
-        if [[ $(($i%4)) -eq 0 ]]; then
-            multiplier=$(($multiplier+1))
-        fi
-    done
-fi
+player=$1
+direction=$2
+[[ $player =~ ^([[:xdigit:]]{2}:){5}[[:xdigit:]]{2}$ ]] || exit 2
+[[ $direction == u || $direction == d ]] || exit 2
+
+volume() {
+    local reply address command control value extra
+    reply=$(printf '%s mixer volume %s\nexit\n' "$player" "$1" | nc -w 2 127.0.0.1 9090) || return 1
+    read -r address command control value extra <<< "$reply"
+    address=${address,,}
+    [[ ${address//%3a/:} == "${player,,}" && $command == mixer && $control == volume && -z $extra ]] || return 1
+    [[ $value =~ ^([0-9]{1,3})(\.[0-9]+)?$ ]] || return 1
+    local level=$((10#${BASH_REMATCH[1]}))
+    (( level <= 100 )) || return 1
+    printf '%d\n' "$level"
+}
+
+current=$(volume '?') || exit 1
+count=1
+while :; do
+    if [[ $direction == u ]]; then
+        (( current < 100 )) || break
+        target=$((current + 3))
+        (( target <= 100 )) || target=100
+    else
+        (( current > 0 )) || break
+        target=$((current - 3 * (1 + count / 4)))
+        (( target >= 0 )) || target=0
+    fi
+    applied=$(volume "$target") || exit 1
+    if [[ $direction == u ]]; then
+        (( applied > current )) || break
+    else
+        (( applied < current )) || break
+    fi
+    current=$applied
+    ((count++))
+    sleep .33
+done

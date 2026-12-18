@@ -1,0 +1,1 @@
+www-data ALL=(root) NOPASSWD: /usr/local/lib/innotune/knx-usb.py list, /usr/local/lib/innotune/knx-usb.py ^grant [0-9a-f]{4} [0-9a-f]{4}$

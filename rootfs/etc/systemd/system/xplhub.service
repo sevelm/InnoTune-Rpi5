@@ -2,8 +2,12 @@
 Description=InnoTune xPL hub (native ARM64 original source)
 After=network-online.target
 Wants=network-online.target
+StartLimitIntervalSec=120
+StartLimitBurst=3
 [Service]
 Type=simple
+# No eth0 address is normal on a standalone or Wi-Fi-only installation.
+ExecCondition=/bin/sh -c '/usr/bin/grep -qsx 1 /sys/class/net/eth0/carrier && /usr/sbin/ip -o -4 addr show dev eth0 up scope global 2>/dev/null | /usr/bin/grep -q " inet " || exit 1'
 ExecStart=/usr/sbin/xplhub -nodaemon -interface eth0
 Restart=on-failure
 RestartSec=10

@@ -30,97 +30,102 @@
 ################################################################################
 ################################################################################
 
-# function listens for sigterm event to log script termination
-function sigterm_listener()
-{
-    sd=$(date)
-    echo "[$sd] knxcallback terminated" >> /var/log/knxcallback
-    exit
+callbacks=/opt/innotune/settings/knxcallbacks
+export LC_ALL=C
+
+# Each subscription has its own cache. Use the actual destination as the key:
+# several players, or both feedback types, can share one group address.
+declare -A last_message last_sent
+next_error_log=0
+
+valid_group_address() {
+    if [[ $1 =~ ^([0-9]{1,2})/([0-7])/([0-9]{1,3})$ ]]; then
+        (( 10#${BASH_REMATCH[1]} <= 31 && 10#${BASH_REMATCH[3]} <= 255 ))
+    elif [[ $1 =~ ^([0-9]{1,2})/([0-9]{1,4})$ ]]; then
+        (( 10#${BASH_REMATCH[1]} <= 31 && 10#${BASH_REMATCH[2]} <= 2047 ))
+    else
+        return 1
+    fi
 }
 
-# function listens for sigint event to log script execution stopped
-function sigint_listener()
-{
-    sd=$(date)
-    echo "[$sd] knxcallback exited" >> /var/log/knxcallback
-    exit
-}
+while IFS= read -r line; do
+    read -r encoded command arg1 arg2 arg3 remainder <<< "${line%$'\r'}"
+    mac=${encoded,,}
+    mac=${mac//%3a/:}
+    [[ $mac =~ ^([0-9a-f]{2}:){5}[0-9a-f]{2}$ ]] || continue
 
-# add traps for signals
-trap sigterm_listener TERM
-trap sigint_listener INT
-
-echo "-----------------------------------" >> /var/log/knxcallback
-sd=$(date)
-echo "[$sd] started knxcallback" >> /var/log/knxcallback
-# endless loop gets data feed through a pipe
-while read line ; do
-    sd=$(date)
-    IFS=' ' read -ra array <<< "$line"
-    if [[ "${array[1]}" = "playlist" ]] && [[ "${array[2]}" = "open" ]] || [[ "${array[1]}" = "play" ]]; then
-        # a lms zone started to play
-        data="${array[0]}"
-        mac=${data//%3A/:}
-        callback=$(grep "$mac" /opt/innotune/settings/knxcallbacks)
-        echo "[$sd] ${array[1]} ${array[2]} $callback" >> /var/log/knxcallback
-
-        # if a callback is found, send the knx message
-        if [[ -n "$callback" ]]; then
-            IFS='|' read -ra cba <<< "$callback"
-            [[ -n "${cba[1]}" ]] || continue
-            echo "[$sd] knxtool on ip: ${cba[1]} ($line)" >> /var/log/knxcallback
-            knxtool on ip: "${cba[1]}"
-        fi
-    elif [[ "${array[1]}" = "pause" ]] || [[ "${array[1]}" = "playlist" ]] && [[ "${array[2]}" = "stop" ]]; then
-        # a lms zone was paused/stopped
-        data="${array[0]}"
-        mac=${data//%3A/:}
-        callback=$(grep "$mac" /opt/innotune/settings/knxcallbacks)
-        echo "[$sd] ${array[1]} ${array[2]} $callback" >> /var/log/knxcallback
-
-        # if a callback is found, send the knx message
-        if [[ -n "$callback" ]]; then
-            IFS='|' read -ra cba <<< "$callback"
-            [[ -n "${cba[1]}" ]] || continue
-            echo "[$sd] knxtool off ip: ${cba[1]} ($line)" >> /var/log/knxcallback
-            knxtool off ip: "${cba[1]}"
-        fi
-    elif [[ "${array[1]}" = "playlist" ]] && [[ "${array[2]}" = "pause" ]];then
-        # a lms zone was paused/unpaused
-        data="${array[0]}"
-        mac=${data//%3A/:}
-        callback=$(grep "$mac" /opt/innotune/settings/knxcallbacks)
-        echo "[$sd] ${array[1]} pause $callback" >> /var/log/knxcallback
-
-        # if a callback is found, send the knx message
-        if [[ -n "$callback" ]]; then
-            IFS='|' read -ra cba <<< "$callback"
-            [[ -n "${cba[1]}" ]] || continue
-            if [[ "${array[3]}" = "1" ]]; then
-                echo "[$sd] knxtool off ip: ${cba[1]} ($line)" >> /var/log/knxcallback
-                knxtool off ip: "${cba[1]}"
-            else
-                echo "[$sd] knxtool on ip: ${cba[1]} ($line)" >> /var/log/knxcallback
-                knxtool on ip: "${cba[1]}"
+    operation=
+    payload=()
+    case "$command" in
+        play) operation=on ;;
+        stop) operation=off ;;
+        pause|playlist)
+            if [[ $command == playlist ]]; then
+                case "$arg1" in
+                    open) operation=on ;;
+                    stop) operation=off ;;
+                    pause) arg1=$arg2 ;;
+                    *) continue ;;
+                esac
             fi
-        fi
-    elif [[ "${array[1]}" = "prefset" ]] && [[ "${array[2]}" = "server" ]] && [[ "${array[3]}" = "volume" ]]; then
-        # a lms zone adjusted its volume
-        data="${array[0]}"
-        mac=${data//%3A/:}
-        callback=$(grep "$mac" /opt/innotune/settings/knxcallbacks)
-        echo "[$sd] ${array[1]} $callback" >> /var/log/knxcallback
+            if [[ -z $operation ]]; then
+                case "$arg1" in
+                    1) operation=off ;;
+                    0) operation=on ;;
+                    *) continue ;; # A toggle alone does not say which state resulted.
+                esac
+            fi
+            ;;
+        mixer|prefset)
+            if [[ $command == mixer && $arg1 == volume ]]; then
+                percent=$arg2
+            elif [[ $command == prefset && $arg1 == server && $arg2 == volume ]]; then
+                percent=$arg3
+            else
+                continue
+            fi
+            # Relative mixer commands (+/-), queries and invalid replies aren't levels.
+            [[ $percent =~ ^([0-9]{1,3})(\.([0-9]+))?$ ]] || continue
+            whole=${BASH_REMATCH[1]}
+            fraction=${BASH_REMATCH[3]}
+            (( 10#$whole <= 100 )) || continue
+            if (( 10#$whole == 100 )) && [[ $fraction == *[1-9]* ]]; then
+                continue
+            fi
+            fraction=${fraction:0:6}000000
+            scaled=$(( (10#$whole * 1000000 + 10#${fraction:0:6}) * 255 / 100000000 ))
+            printf -v hex '%02x' "$scaled"
+            operation=write
+            payload=("$hex")
+            ;;
+        *) continue ;;
+    esac
 
-        # if a callback is found, send the knx message
-        if [[ -n "$callback" ]]; then
-            IFS='|' read -ra cba <<< "$callback"
-            [[ -n "${cba[2]}" ]] || continue
-            # scale 0-100 to 0-256
-            vol_dec=$(echo "${array[4]}*255/100" | bc)
-            # convert dec to hex
-            vol=$(printf "%x\n" "$vol_dec")
-            echo "[$sd] knxtool write ip: ${cba[2]} $vol" >> /var/log/knxcallback
-            knxtool write ip: "${cba[2]}" "$vol"
+    [[ -r $callbacks ]] || continue
+    group=
+    while IFS='|' read -r player status_group volume_group || [[ -n $player ]]; do
+        [[ ${player,,} == "$mac" ]] || continue
+        if [[ $operation == write ]]; then
+            group=$volume_group
+        else
+            group=$status_group
         fi
+        break
+    done < "$callbacks"
+    group=${group%$'\r'}
+    valid_group_address "$group" || continue
+
+    # Lyrion can announce one change through both mixer and prefset, and through
+    # play and playlist. Later repeats may deliberately resynchronise the bus.
+    message="$mac $operation ${payload[*]}"
+    if [[ ${last_message[$group]} == "$message" ]] && (( SECONDS - last_sent[$group] < 2 )); then
+        continue
+    fi
+    if timeout -k 1 3 knxtool "$operation" local: "$group" "${payload[@]}" </dev/null >/dev/null 2>&1; then
+        last_message[$group]=$message
+        last_sent[$group]=$SECONDS
+    elif (( SECONDS >= next_error_log )); then
+        printf 'KNX feedback failed for player %s, group %s (%s)\n' "$mac" "$group" "$operation" >&2
+        next_error_log=$(( SECONDS + 60 ))
     fi
 done

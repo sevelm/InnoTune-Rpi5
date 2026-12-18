@@ -24,59 +24,53 @@
  *
  ******************************************************************************/
 
-if($_GET['mode'] == 'trigger') {
-    //starts the voltrigger (either up or down, is always the inversed save state)
-    $file = fopen("/opt/innotune/settings/voltriggerstate_" . str_replace(str_split('\\/:*?"<>|[]() \''), "_", $_GET['name']) . ".txt", "r");
-    if ($file && (($line = fgets($file)) !== false)) {
-        echo $line;
-        if(trim($line) == 'u') {
-            $status = 'd';
-        } else {
-            $status = 'u';
-        }
-        fclose($file);
-    } else {
-        $status = 'u';
-    }
-    echo $status;
-
-    $pid = exec("./voltrigger.sh " . $_GET['mac'] . " " . $status . " > /dev/null 2>&1 & echo $!");
-    echo $pid;
-    $file = fopen("/opt/innotune/settings/voltriggerstate_" . str_replace(str_split('\\/:*?"<>|[]() \''), "_", $_GET['name']) . ".txt", "w");
-    fwrite($file, $status . "\n" . $pid);
-    fclose($file);
-} else if ($_GET['mode'] == 'stop') {
-    //stops the voltrigger process
-    $file = fopen("/opt/innotune/settings/voltriggerstate_" . str_replace(str_split('\\/:*?"<>|[]() \''), "_", $_GET['name']) . ".txt", "r");
-    $i = 0;
-    while ($file && (($line = fgets($file)) !== false) && $i < 2) {
-        if($i == 1) {
-            $pid = $line;
-        }
-        $i = $i + 1;
-    }
-    fclose($file);
-    if(isset($pid)) {
-        exec("kill " . $pid);
-    }
-} else if ($_GET['mode'] == 'reset') {
-    //stops the voltrigger and resets the state (next time it will go up again)
-    $file = fopen("/opt/innotune/settings/voltriggerstate_" . str_replace(str_split('\\/:*?"<>|[]() \''), "_", $_GET['name']) . ".txt", "r");
-    $i = 0;
-    while ($file && (($line = fgets($file)) !== false) && $i < 2) {
-        if($i == 1) {
-            $pid = $line;
-        }
-        $i = $i + 1;
-    }
-    fclose($file);
-    if(isset($pid)) {
-        exec("kill " . $pid);
-    }
-
-    //reset flag
-    $file = fopen("/opt/innotune/settings/voltriggerstate_" . str_replace(str_split('\\/:*?"<>|[]() \''), "_", $_GET['name']) . ".txt", "w");
-    fwrite($file, "d\n");
-    fclose($file);
+$mode = $_GET['mode'] ?? '';
+$name = $_GET['name'] ?? '';
+$mac = $_GET['mac'] ?? '';
+if (!is_string($mode) || !in_array($mode, ['trigger', 'stop', 'reset'], true) ||
+    !is_string($name) || !is_string($mac) ||
+    ($mode === 'trigger' && !preg_match('/\A(?:[0-9a-f]{2}:){5}[0-9a-f]{2}\z/i', $mac))) {
+    http_response_code(400);
+    return;
 }
-?>
+
+$player = str_replace(str_split('\\/:*?"<>|[]() \''), '_', $name);
+$path = '/opt/innotune/settings/voltriggerstate_' . $player . '.txt';
+$file = fopen($path, 'c+e');
+if (!$file || !flock($file, LOCK_EX)) {
+    http_response_code(500);
+    return;
+}
+
+$previous = fgets($file);
+$direction = trim((string)$previous);
+$oldPid = trim((string)fgets($file));
+$script = __DIR__ . '/voltrigger.sh';
+if (ctype_digit($oldPid) && (int)$oldPid > 1) {
+    $proc = '/proc/' . (int)$oldPid;
+    $args = explode("\0", (string)@file_get_contents($proc . '/cmdline'));
+    $program = $args[1] ?? '';
+    // Older versions launched ./voltrigger.sh from the API directory.
+    if ($program === './voltrigger.sh' && @readlink($proc . '/cwd') === __DIR__) {
+        $program = $script;
+    }
+    if ($program === $script && in_array($args[3] ?? '', ['u', 'd'], true)) {
+        exec('/bin/kill -TERM -- ' . (int)$oldPid . ' 2>/dev/null');
+    }
+}
+
+$pid = '';
+if ($mode === 'trigger') {
+    $direction = $direction === 'u' ? 'd' : 'u';
+    $pid = exec(escapeshellarg($script) . ' ' . escapeshellarg($mac) . ' ' .
+        escapeshellarg($direction) . ' </dev/null >/dev/null 2>&1 & echo $!');
+    echo $previous . $direction . $pid;
+} elseif ($mode === 'reset') {
+    $direction = 'd';
+}
+rewind($file);
+ftruncate($file, 0);
+fwrite($file, $direction . "\n" . $pid);
+fflush($file);
+flock($file, LOCK_UN);
+fclose($file);

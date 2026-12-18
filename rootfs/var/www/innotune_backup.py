@@ -46,7 +46,7 @@ def setting(name):
     # Mixer/EQ and announcement levels belong to the target device.
     # Per-playlist volume settings are part of mpdvolplay.txt.
     return name in SETTINGS or name in USB or re.fullmatch(
-        r'(?:knxcurrentradio(?:\d\d)?\.txt|settings_player/(?:dev\d\d\.txt|'
+        r'(?:knxcurrentradio(?:[0-9]{2}|(?:0[1-9]|10)[0-2])?\.txt|settings_player/(?:dev\d\d\.txt|'
         r'oac/oac[\w.-]*|[\w.-]+\.conf))', name) is not None
 
 
@@ -266,20 +266,6 @@ def archive_members(archive):
             total += info.file_size
     require(total <= CONTENT_LIMIT and 'mpdvolplay.txt' in entries, 'Unvollständige oder zu große Sicherung')
     return entries
-
-
-def knxd_config(data, target):
-    config = target.read_bytes()
-    value = data.decode('ascii').strip()
-    m = re.fullmatch(r'([012]);(\d{1,2})\.(\d{1,2})\.(\d{1,3})', value)
-    require(m and int(m.group(2)) <= 15 and int(m.group(3)) <= 15 and int(m.group(4)) <= 255,
-            'Ungültige KNX-Einstellungen')
-    mode, addr = value.split(';')
-    options = '-c -f9 -DTRS -b usb' if mode == '1' else '-f9 -b ip:'
-    line = 'KNXD_OPTS="-e {} -E 1.1.245:5 {}"'.format(addr, options).encode()
-    after, count = re.subn(br'^KNXD_OPTS=[^\r\n]*', line, config, flags=re.MULTILINE)
-    require(count == 1, 'KNXD-Konfigurationszeile fehlt oder ist mehrdeutig')
-    return after
 
 
 def usb_rules(mapping, board):
@@ -512,9 +498,13 @@ def plans(archive, entries, root, decision):
             put(settings / n, data, 'settings')
             put(root / 'etc/udev/rules.d' / n, data, 'system')
     knxd = root / 'etc/knxd.conf'
-    if 'knx.txt' in entries and knxd.exists():
-        existing_chain(knxd, root)
-        put(knxd, knxd_config(archive.read(entries['knx.txt']), knxd), 'system')
+    if 'knx.txt' in entries:
+        require(entries['knx.txt'].file_size <= 1024, 'KNX-Einstellungen zu groß')
+        knx = trusted_module('innotune_knx', Path(__file__).resolve().with_name('innotune_knx.py'))
+        transport = knx.decode_settings(archive.read(entries['knx.txt']))
+        if knxd.exists():
+            existing_chain(knxd, root)
+            put(knxd, knx.render_config(transport, knxd.read_bytes()), 'system')
     return result, manifest, summary, snapshot
 
 

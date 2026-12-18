@@ -100,6 +100,18 @@ class ServerUpdate(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'Migration'):
             self.update(dict(commit=self.commit(), version='V.2026.12.10-003'))
 
+    def test_image_changes_stop_before_program_or_version_writes(self):
+        image_file = 'etc/systemd/system/innotune-watchdog.timer'
+        self.file(self.source, 'rootfs/' + image_file, '[Timer]\nOnBootSec=90s\n')
+        self.file(self.source, 'version.txt', 'V.2026.12.10-003\n')
+        with self.assertRaisesRegex(ValueError, 'Migration'):
+            self.update(dict(commit=self.commit(), version='V.2026.12.10-003'))
+        self.assertFalse((self.root / image_file).exists())
+        self.assertEqual((self.root / self.program).read_text(), 'original')
+        self.assertEqual((self.root / up.VERSION).read_text().strip(), A)
+        self.assertEqual(json.loads((self.root / up.RECORD).read_text()), self.base)
+        self.assertFalse((self.root / up.STATE / 'rollback.json').exists())
+
     def test_add_remove_and_execute_mode(self):
         self.update()
         (self.source / 'rootfs' / self.program).unlink()

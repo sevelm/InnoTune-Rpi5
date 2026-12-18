@@ -49,7 +49,7 @@ case "$1" in
 esac
 
 if [[ "${data[0]}" -eq 0 ]]; then
-    /var/www/src/mutecard "$pin" 2>&1 /dev/null &
+    /var/www/src/mutecard "$pin" > /dev/null 2>&1 &
     printf "$!" > "/opt/innotune/settings/gpio/mute/p$1"
 else
     # kill only card specific process

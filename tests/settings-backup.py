@@ -114,6 +114,21 @@ class SettingsBackup(unittest.TestCase):
         with zipfile.ZipFile(self.archive()) as second:
             self.assertNotIn(removed, second.namelist())
 
+    def test_knx_radio_positions_round_trip_by_zone_and_channel(self):
+        valid = ('', '05', '050', '051', '052', '102')
+        invalid = ('053', '111', '00x', '0521')
+        for index, suffix in enumerate(valid + invalid):
+            write(self.old, SETTINGS + 'knxcurrentradio' + suffix + '.txt', str(index + 1))
+        archive = self.archive()
+        with zipfile.ZipFile(archive) as files:
+            positions = {name for name in files.namelist() if name.startswith('knxcurrentradio')}
+            self.assertEqual(positions, {'knxcurrentradio' + suffix + '.txt' for suffix in valid})
+        archive.seek(0)
+        backup.restore_backup(self.new, archive)
+        for index, suffix in enumerate(valid):
+            path = self.new / SETTINGS / ('knxcurrentradio' + suffix + '.txt')
+            self.assertEqual(path.read_text(), str(index + 1))
+
     def test_export_omits_device_levels_and_keeps_playlist_levels(self):
         for name, value in DEVICE_LEVELS.items():
             write(self.old, SETTINGS + name, value)
@@ -214,6 +229,30 @@ class SettingsBackup(unittest.TestCase):
         for name in usb_names:
             for folder in (SETTINGS, 'etc/udev/rules.d/'):
                 self.assertEqual((self.new / (folder + name)).read_bytes(), b'Pi')
+
+    def test_restore_knx_ip_parameters_and_historical_routing(self):
+        source = write(self.old, SETTINGS + 'knx.txt', '')
+        active = write(self.new, 'etc/knxd.conf', '# fixture\nKNXD_OPTS="-b usb"\n')
+        for saved, args in (
+                ('3;1.1.201;192.168.3.22;4000;0', b'-b ipt:192.168.3.22:4000'),
+                ('3;1.1.201;192.168.3.22;3671;1', b'-b iptn:192.168.3.22:3671'),
+                ('2;1.1.201;239.9.9.9;4000;eth0', b'-b ip:239.9.9.9:4000:eth0'),
+                ('0;1.1.201', b'-b ip:"'),
+                ('2;1.1.201', b'-b ip:"')):
+            with self.subTest(saved=saved):
+                source.write_text(saved + '\n', encoding='ascii')
+                backup.restore_backup(self.new, self.archive())
+                self.assertEqual((self.new / (SETTINGS + 'knx.txt')).read_bytes(), source.read_bytes())
+                self.assertIn(b'-e 1.1.201 ', active.read_bytes())
+                self.assertIn(args, active.read_bytes())
+
+    def test_invalid_knx_endpoint_does_not_apply_partial_settings(self):
+        write(self.old, SETTINGS + 'knx.txt', '3;1.1.201;bad.endpoint;3671;0\n')
+        write(self.new, 'etc/knxd.conf', 'KNXD_OPTS="-b usb"\n')
+        before = contents(self.new)
+        with self.assertRaises(ValueError):
+            backup.restore_backup(self.new, self.archive())
+        self.assertEqual(contents(self.new), before)
 
     @staticmethod
     def usb_path(ports, old=False):

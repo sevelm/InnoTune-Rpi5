@@ -1,4 +1,5 @@
 <div class="mdl-cell--top mdl-cell mdl-cell--6-col">
+  <?php include __DIR__ . '/watchdog.php'; ?>
   <div ng-if="invalidEqZones.length || eqStatusUnavailable"
        class="demo-card-wide mdl-card mdl-shadow--2dp mdl-cell mdl-cell--12-col">
     <div class="mdl-card__title">
@@ -24,20 +25,9 @@
       <h2 class="mdl-card__title-text">Logitech Media Server</h2>
     </div>
     <div class="mdl-card__supporting-text">
-      <div ng-if="lmsstate == 'ok'">
-        <h5>Status</h5>
-      </div>
-      <div ng-if="lmsstate != 'ok'">
-        <h5 style="color:#ff362f">Status</h5>
-      </div>
-      <?php
-      $host = 'localhost';
-      if ($socket = @ fsockopen($host, 9000, $errno, $errstr, 30)) {
-        echo "online";
-      } else {
-        echo 'offline';
-      }
-      ?>
+      <h5>Status</h5>
+      <span ng-if="watchdog.lmsStopped">Manuell gestoppt</span>
+      <span ng-if="!watchdog.lmsStopped">{{watchdog.lmsDetail || 'Status wird geprüft …'}}</span>
       <h5>Workaround Random Play</h5>
       <md-switch ng-change="switchLmsWaState()" ng-model="lmswastate" ng-true-value="true" ng-false-value="false"
                  aria-label="Switch 1">

@@ -35,10 +35,10 @@ options=$(cat /opt/innotune/settings/gpio/fan_options)
 IFS=';' read -ra data <<< "$options"
 
 pkill -f tempSensor.py
-python3 /var/www/src/gpio/tempSensor.py 2>&1 /dev/null &
+python3 /var/www/src/gpio/tempSensor.py > /dev/null 2>&1 &
 
 if [[ "${data[0]}" -eq 0 ]]; then
-    /var/www/src/fanreg 2>&1 /dev/null &
+    /var/www/src/fanreg > /dev/null 2>&1 &
 else
     killall fanreg
     if [[ "${data[1]}" -eq 0 ]]; then

@@ -1,0 +1,22 @@
+/var/www/checkprocesses.log /var/log/knxlistener /var/log/knxcallback {
+    daily
+    maxsize 2M
+    rotate 7
+    compress
+    missingok
+    notifempty
+    copytruncate
+}
+
+/var/www/InnoControl/log/lmswa.log /var/www/InnoControl/log/tcpdump9090.log /var/www/InnoControl/log/tcpdump9000.log /var/www/InnoControl/log/udpdump3865.log {
+    su root root
+    olddir /var/log/innotune
+    createolddir 0750 root root
+    daily
+    maxsize 2M
+    rotate 7
+    compress
+    missingok
+    notifempty
+    copytruncate
+}
