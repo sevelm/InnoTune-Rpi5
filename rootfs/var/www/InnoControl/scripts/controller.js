@@ -2415,6 +2415,67 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     $scope.getLogPorts();
 });
 
+app.controller('SpeechPreviewController', function ($scope, $http, $window) {
+    var preview = $scope.preview = {text: '', url: '', busy: false, message: '', failed: false};
+
+    $scope.updateSpeechLink = function () {
+        var text = (preview.text || '').trim();
+        var lang = $scope.rssvoice.selectedLanguage || '';
+        // tts.php also decodes legacy percent escapes after PHP reads the query.
+        var encoded = encodeURIComponent(text.replace(/%(?=[0-9a-f]{2})/gi, '%25'));
+        preview.url = text ? $window.location.origin + '/api/tts.php?text=' + encoded +
+            '&lang=' + encodeURIComponent(lang) : '';
+        preview.message = '';
+        preview.failed = false;
+    };
+
+    $scope.playSpeech = function () {
+        if (!preview.url || preview.busy) return;
+        var url = preview.url;
+        preview.busy = true;
+        preview.failed = false;
+        preview.message = '';
+
+        function finish(response) {
+            preview.busy = false;
+            if (url !== preview.url) return;
+            var message = typeof response.data === 'string' ? response.data.trim() : '';
+            if (response.status === 200 && message === 'Sprachausgabe beendet.') {
+                preview.message = message;
+                return;
+            }
+            preview.failed = true;
+            var plain = response.headers('Content-Type') || '';
+            preview.message = (response.status === 400 || response.status === 503) &&
+                /^text\/plain/i.test(plain) && message && message.length < 200
+                ? message : 'Wiedergabe fehlgeschlagen. Bitte erneut versuchen.';
+        }
+
+        $http.get(url, {cache: false}).then(finish, finish);
+    };
+
+    $scope.copySpeechLink = function () {
+        if (!preview.url) return;
+        var doc = $window.document;
+        // The dashboard also runs over plain HTTP on the local network.
+        var field = doc.createElement('textarea');
+        field.readOnly = true;
+        field.value = preview.url;
+        field.style.cssText = 'position:fixed;left:-9999px;top:0';
+        var active = doc.activeElement;
+        doc.body.appendChild(field);
+        var copied = false;
+        try {
+            field.select();
+            copied = doc.execCommand('copy');
+        } finally {
+            field.remove();
+            if (active) active.focus();
+            $scope.makeToast(copied ? 'Link kopiert.' : 'Bitte den Link manuell kopieren.');
+        }
+    };
+});
+
 app.controller('KnxBusMonitorController', function ($scope, $window) {
     var monitor = $scope.monitor = {state: 'idle', rows: [], source: '', destination: '', error: ''};
     var stream = null;

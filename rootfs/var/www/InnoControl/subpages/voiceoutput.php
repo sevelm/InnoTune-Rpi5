@@ -16,7 +16,7 @@
         </md-input-container>
 
     </div>
-    <div class="mdl-card__supporting-text" ng-if="rssvoice.key">
+    <div class="mdl-card__supporting-text" ng-if="rssvoice.key" ng-controller="SpeechPreviewController">
         <p>Bis zu 350 Aufrufe pro Tag mit einem Key möglich. Falls mehr benötigt werden rechts ändern drücken! </p><br>
         <br>
         <h5>Beispiel Loxone Virtueller Ausgang:</h5>
@@ -24,41 +24,40 @@
         <div class="mdl-grid">
             <md-input-container class="md-block mdl-cell mdl-cell--8-col">
                 <label id="textlabel" for="text" style="color:#4b4b4b;font-size: larger">Text:</label>
-                <textarea rows="3" id="text" name="test" ng-model="texttts" type="text"
-                          aria-label="textlabel"></textarea>
+                <textarea rows="3" id="text" name="test" ng-model="preview.text"
+                          ng-change="updateSpeechLink()" aria-labelledby="textlabel"></textarea>
             </md-input-container>
             <md-input-container class="md-block mdl-cell mdl-cell--4-col">
                 <p id="vlabel" style="color:#4b4b4b;font-size: larger">Sprache:</p>
                 <md-select id="lang" placeholder="{{rssvoice.languages[0]}}" ng-model="rssvoice.selectedLanguage"
-                           ng-change="" style="color: #545454;">
+                           ng-change="updateSpeechLink()" style="color: #545454;">
                     <md-option style="font-size: larger" ng-repeat="lang in rssvoice.languages" value="{{lang}}">
                         {{lang}}
                     </md-option>
                 </md-select>
             </md-input-container>
         </div>
-        <center>
-            <button ng-disabled="texttts==null||texttts.length==0" id="playbtn" onclick="playtts()"
-                    link="http://<?php echo $_SERVER['SERVER_ADDR'] ?>/api/tts.php?text={{texttts}}&lang={{rssvoice.selectedLanguage}}"
-                    class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect ng-scope">Wiedergabe
+        <div style="text-align:center">
+            <button type="button" id="playbtn" ng-click="playSpeech()"
+                    ng-disabled="!preview.url || preview.busy" aria-describedby="ttsStatus"
+                    class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">Wiedergabe
             </button>
-        </center>
-        <div class="mdl-grid" style="padding-top: 3em">
-            <div class="mdl-cell--3-col">
-                <button class="mdl-button mdl-js-button mdl-button--fab" onclick="copy()">
-                    <i class="material-icons">content_copy</i>
-                </button>
-                <b>Link Kopieren</b>
+            <div id="ttsStatus" role="status" aria-live="polite" aria-atomic="true"
+                 style="min-height:2em; display:flex; align-items:center; justify-content:center; gap:0.6em">
+                <md-progress-circular ng-if="preview.busy" md-mode="indeterminate" md-diameter="18"
+                                      aria-hidden="true"></md-progress-circular>
+                <span ng-style="{color: preview.failed ? '#b3261e' : '#455a64'}"
+                      ng-bind="preview.busy ? 'Sprachausgabe läuft …' : preview.message"></span>
             </div>
-            <div class="mdl-cell--9-col">
-                <center>
-                    <b><a id="copyElement" target="_blank"
-                          href="http://<?php echo $_SERVER['SERVER_ADDR'] ?>/api/tts.php?text={{texttts}}&lang={{rssvoice.selectedLanguage}}">
-                            <?php echo $_SERVER['SERVER_ADDR'] ?>
-                            /api/tts.php?text={{texttts}}<span ng-if="rssvoice.selectedLanguage">{{"&lang="+rssvoice.selectedLanguage}}</span>
-                        </a></b>
-                </center>
-            </div>
+        </div>
+        <div class="mdl-grid" style="align-items:center; gap:1em">
+            <button type="button" class="mdl-button mdl-js-button" ng-click="copySpeechLink()"
+                    ng-disabled="!preview.url">
+                <i class="material-icons" aria-hidden="true">content_copy</i> Link kopieren
+            </button>
+            <a id="copyElement" ng-href="{{preview.url}}" ng-bind="preview.url"
+               ng-click="$event.preventDefault(); playSpeech()" aria-disabled="{{preview.busy || !preview.url}}"
+               title="Ansage hier wiedergeben" style="flex:1 1 16em; min-width:0; overflow-wrap:anywhere"></a>
         </div>
     </div>
     <div class="mdl-card__menu mdl-cell--hide-phone" ng-if="rssvoice.key">
@@ -222,32 +221,3 @@
         </table>
     </div>
 </div>
-
-
-<script>
-    //function to copy to clipboard
-    function copy() {
-        // create temp element
-        var copyElement = document.createElement("span");
-        copyElement.appendChild(document.createTextNode(document.getElementById("copyElement").getAttribute("href")));
-        copyElement.id = 'tempCopyToClipboard';
-        angular.element(document.body.append(copyElement));
-
-        // select the text
-        var range = document.createRange();
-        range.selectNode(copyElement);
-        window.getSelection().removeAllRanges();
-        window.getSelection().addRange(range);
-
-        // copy & cleanup
-        document.execCommand('copy');
-        window.getSelection().removeAllRanges();
-        copyElement.remove();
-
-        angular.element(document.getElementById('InnoController')).scope().makeToast('URL kopiert!');
-    }
-
-    function playtts() {
-        $.get(encodeURI($("#playbtn").attr('link')));
-    }
-</script>
