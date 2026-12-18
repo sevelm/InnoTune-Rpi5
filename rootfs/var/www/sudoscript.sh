@@ -84,8 +84,8 @@ case "$1" in
                sed -i 's/server.port =.*$/server.port = '$(cat /opt/innotune/settings/web_settings.txt | head -n2  | tail -n1)'/' /etc/lighttpd/lighttpd.conf
                /etc/init.d/lighttpd restart && /usr/bin/python3 /usr/local/lib/innotune/mobile_compat.py --sync-web-port;;
      sendmail) /var/www/sendmail.sh "$2" "$3" > /var/www/return_values/sendmail.txt;;
-     ttsvolplay) /var/www/src/ttsvolplay "$2";;
-     killtts) sudo killall ttsvolplay;;
+     ttsvolplay) exec /var/www/src/ttsvolplay "${@:2}";;
+     tts_master) exec /var/www/src/ttsvolplay --master "$2";;
      usbmount) sudo sed -i 's/^\(ENABLED\).*/\1'="$2"'/'  /etc/usbmount/usbmount.conf;;
      get_fdisk_list) sudo fdisk --list | grep /dev/;;
      umount_drive) sudo umount "$2";;

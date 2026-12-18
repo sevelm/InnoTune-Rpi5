@@ -6,7 +6,7 @@ Dieses Repository enthält die InnoTune-Software für den Raspberry Pi 5 und ist
 
 ## Image und Updates
 
-`V.2026.12.18-001` ist der Ausgangsstand für das Pi-5-Image mit KNX-USB, KNX-IP, Busmonitor und Systemüberwachung. Die Systemdateien für diesen Stand werden beim Einrichten des Images übernommen. Ältere Testimages benötigen dafür einen gesonderten Abgleich.
+`V.2026.12.18-002` ist der Ausgangsstand für das Pi-5-Image mit KNX-USB, KNX-IP, Busmonitor, Systemüberwachung und überarbeiteter Sprachausgabe. Dieser Stand enthält einen neu kompilierten Audiohelfer. Für ältere Testimages ist ein gesonderter Abgleich erforderlich. Der Update-Knopf kann den Wechsel von `-001` auf `-002` nicht durchführen.
 
 Der Update-Knopf vergleicht die Version in `version.txt` und übernimmt nur Änderungen an freigegebenen Programmdateien seit dem gespeicherten Git-Stand. Er installiert keine Systempakete und richtet keine Dienste ein. Änderungen etwa an `/etc/` stoppen das Update vor der ersten Änderung an den Programmdateien. Auch abweichende lokale Inhalte einer zu aktualisierenden Datei führen zum Abbruch.
 
@@ -26,6 +26,14 @@ Für ein neues Image den Commit ausliefern, der die gewünschte `version.txt` fr
 Unter [`rootfs/`](rootfs/) sind die Dateien so angeordnet wie auf dem Pi. Beispielsweise entspricht `rootfs/var/www/` dem Verzeichnis `/var/www/` auf dem Gerät. Ein fertiges SD-Karten-Image ist derzeit noch ausständig.
 
 Bei der Erstinstallation benötigt das NetworkManager-Profil `/etc/NetworkManager/system-connections/innotune-lan-rescue.nmconnection` den Eigentümer `root:root` und die Rechte `0600`. Für die InnoTune-Regeln unter `/etc/sudoers.d/` gelten `root:root` und `0440`. Git speichert bei regulären Dateien nur das Ausführungsbit. `/etc/default/innotune` enthält die Standardwerte für eine Erstinstallation.
+
+## Sprachausgabe
+
+Für das Image mit `make build/ttsvolplay` den Helfer bauen und zusammen mit `sudoscript.sh` und `InnoControl/api/tts.php` aus demselben Stand ausliefern. Der Helfer gehört nach `/var/www/src/ttsvolplay`. Die Prüfung verwendet das vorhandene FFmpeg, PHP-cURL und das RAM-Verzeichnis `/run/innotune-php/`. Ein zusätzlicher Dienst ist nicht erforderlich.
+
+Die bisherigen Loxone-Aufrufe über `/api/tts.php` bleiben gültig. Normale Ansagen warten aufeinander. Mit `noqueue` erhält die neue Ansage Vorrang und unterbricht die laufende Ansage, sobald die Aufnahme bereitsteht. Die HTTP-Antwort bestätigt in diesem Fall nur die Anforderung. Die Lautstärke für eine einzelne Zone hat Vorrang vor `vol_all`. Für getrennte Kanäle sind beispielsweise `vol_01=50/0` und `vol_01=squeeze/0` möglich.
+
+InnoTune spielt vorhandene Aufnahmen aus `/media/Soundfiles/tts/` lokal ab. Nur bei fehlenden oder beschädigten Aufnahmen fragt es VoiceRSS per HTTPS an. Eine neue Datei ersetzt die bisherige erst nach erfolgreicher Prüfung. MPD aktualisiert bei Bedarf nur den betroffenen Eintrag. Der Test `python3 tests/tts.py` verwendet eine separate MPD-Instanz mit stummem Ausgang, simulierte Mixer und lokale Testserver für Lyrion und VoiceRSS.
 
 ## Systemüberwachung
 
