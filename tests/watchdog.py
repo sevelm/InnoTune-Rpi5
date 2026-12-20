@@ -43,6 +43,26 @@ class Guard(unittest.TestCase):
         w.units['xplhub']['UnitFileState'] = 'enabled'
         return w
 
+    def test_knx_feedback_reconnects_without_touching_players(self):
+        key = 'innotune-knx-feedback'
+        (self.tmp / 'logitechmediaserver.txt').write_text('1')
+        (self.tmp / 'knxrun.txt').write_text('1')
+        self.last = {'checks': {key: {'failures': 2}}}
+        with patch.object(Path, 'is_file', return_value=True):
+            w = self.sample(700)
+            w.units[key]['ActiveState'] = 'inactive'
+            w.knx_feedback()
+            w.repair()
+            wd.run.assert_called_once_with('/var/www/knxrun.sh', 'feedback-start', timeout=8)
+            wd.run.reset_mock()
+            w = self.sample(800)
+            w.units[key]['StatusText'] = 'subscribed'
+            w.procs = [proc('knxcallback.sh', ['/var/www/knxcallback.sh'])]
+            w.knx_feedback()
+            self.assertEqual(w.checks[key]['level'], 'ok')
+            self.assertFalse(w.pending)
+            wd.run.assert_not_called()
+
     def test_lan_without_controller_needs_no_remote_reply(self):
         (self.tmp / 'logitechmediaserver.txt').write_text('1')
         (self.tmp / 'web_settings.txt').write_text('test\n80\n')

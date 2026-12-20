@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Keep a local Lyrion event subscription for KNX feedback or the playlist monitor."""
+"""Keep a local Lyrion event subscription for KNX feedback."""
 import argparse
 import os
 import socket
@@ -20,10 +20,10 @@ def notify(message):
             channel.sendto(message.encode('ascii'), address)
 
 
-def run_parser(connection, script=PARSER):
+def run_parser(connection):
     # The parser reads directly from the blocking socket. EOF at a Lyrion
     # restart ends this instance and discards its per-connection state.
-    subprocess.run([script], stdin=connection, check=True)
+    subprocess.run([PARSER], stdin=connection, check=True)
 
 
 def session(address, parse, report):
@@ -56,11 +56,8 @@ def supervise(address=ADDRESS, parse=run_parser, report=notify, wait=time.sleep,
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--playlist-monitor', action='store_true', help='run the optional playlist monitor')
-    options = parser.parse_args(argv)
-    script = '/var/www/lmslistener.sh' if options.playlist_monitor else PARSER
-    supervise(parse=lambda connection: run_parser(connection, script))
+    argparse.ArgumentParser(description=__doc__).parse_args(argv)
+    supervise()
 
 
 if __name__ == '__main__':

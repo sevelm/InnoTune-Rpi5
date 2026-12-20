@@ -39,11 +39,6 @@ if (isset($_GET['lms_save'])) {
     file_put_contents("/opt/innotune/settings/logitechmediaserver.txt", $value);
 }
 
-//reset lms
-if (isset($_GET['reset_lms'])) {
-    echo exec("sudo /var/www/sudoscript.sh reset_lms");
-}
-
 //stop lms
 if (isset($_GET['stop_lms'])) {
     exec("sudo /var/www/sudoscript.sh stop_lms");
@@ -768,16 +763,6 @@ if (isset($_GET['removeitunesmount'])) {
     shell_exec("sudo /var/www/sudoscript.sh itunesunmount");
 }
 
-//check if pulse audio is installed
-if (isset($_GET['checkpulseaudio'])) {
-    echo shell_exec("sudo /var/www/sudoscript.sh checkpa");
-}
-
-//remove pulseaudio package
-if (isset($_GET['removepulseaudio'])) {
-    echo shell_exec("sudo /var/www/sudoscript.sh removepa");
-}
-
 //get current innotune version
 if (isset($_GET['getversion'])) {
     $datei = "/var/www/version.txt"; // Name der Datei
@@ -813,23 +798,6 @@ if (isset($_GET['addradio'])) {
 //get a radio history list
 if (isset($_GET['radiohistory'])) {
     echo file_get_contents("/opt/innotune/settings/history.txt");
-}
-
-//get tcpdump logging
-if (isset($_GET['getlogports'])) {
-    echo file_get_contents("/opt/innotune/settings/logports");
-}
-
-//start/stop log ports
-if (isset($_GET['setlogports'])) {
-    $var = $_GET['setlogports'];
-    file_put_contents("/opt/innotune/settings/logports", $var);
-    echo shell_exec("sudo /var/www/sudoscript.sh logports $var");
-}
-
-//check if log ports is running
-if (isset($_GET['checklogports'])) {
-    echo shell_exec("sudo /var/www/sudoscript.sh checklogports");
 }
 
 //get list of knx callbacks
@@ -1058,27 +1026,6 @@ if (isset($_GET['setMuteState'])) {
     $id = $_GET['id'];
     $state = $_GET['state'];
     shell_exec("sudo /var/www/sudoscript.sh mutestate $id $state");
-}
-
-//switches the state of the lms workaround
-if (isset($_GET['lmswa'])) {
-    $switch = $_GET['lmswa'];
-    shell_exec("sudo /var/www/sudoscript.sh lmswa $switch");
-}
-
-//gets the state of the lms workaround
-if (isset($_GET['lmswastate'])) {
-    echo file_get_contents("/opt/innotune/settings/lmswa.txt");
-}
-
-//gets the lms workaround log
-if (isset($_GET['lmswalog'])) {
-    echo str_replace("\n", "<br>", file_get_contents("/var/www/InnoControl/log/lmswa.log"));
-}
-
-//resets lms workaround log
-if (isset($_GET['lmswalogreset'])) {
-    file_put_contents("/var/www/InnoControl/log/lmswa.log", "");
 }
 
 if (isset($_GET['sbnetio'])) {

@@ -1,4 +1,4 @@
-"""Exercise KNX and playlist monitor subscriptions against a simulated Lyrion CLI."""
+"""Exercise KNX feedback against a simulated Lyrion CLI."""
 import importlib.util
 from pathlib import Path
 import socket
@@ -18,15 +18,17 @@ class Done(Exception):
 
 
 class TransportTest(unittest.TestCase):
-    def test_selects_only_the_requested_event_parser(self):
-        for args, script in [([], '/var/www/knxcallback.sh'),
-                             (['--playlist-monitor'], '/var/www/lmslistener.sh')]:
-            with self.subTest(script=script), mock.patch.object(events, 'supervise') as supervisor, \
-                    mock.patch.object(events.subprocess, 'run') as command:
-                events.main(args)
-                client = object()
-                supervisor.call_args.kwargs['parse'](client)
-                command.assert_called_once_with([script], stdin=client, check=True)
+    def test_only_knx_feedback_is_started(self):
+        with mock.patch.object(events, 'supervise') as supervisor:
+            events.main([])
+            supervisor.assert_called_once_with()
+            with mock.patch('sys.stderr'), self.assertRaises(SystemExit):
+                events.main(['--playlist-monitor'])
+            supervisor.assert_called_once_with()
+        client = object()
+        with mock.patch.object(events.subprocess, 'run') as command:
+            events.run_parser(client)
+            command.assert_called_once_with(['/var/www/knxcallback.sh'], stdin=client, check=True)
 
     def test_disconnect_resubscribe_and_rejected_handshake(self):
         requests, payloads, reports, waits = [], [], [], []

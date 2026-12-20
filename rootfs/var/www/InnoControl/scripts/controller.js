@@ -60,9 +60,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     var eqStatusRequest = 0;
     var eqReadVersion = {};
     $scope.collapseLL = false;
-    $scope.logports = false;
-    $scope.logportsRunning = false;
-    $scope.pastatus = {installed: 'unknown', running: 'unknown'};
 
     $scope.knxcmds = [];
     $scope.knxradios = [];
@@ -113,7 +110,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
         temperature: -1,
         humidity: -1
     }
-    $scope.lmswastate = false;
     $scope.mount_info = "";
     $scope.fdisk_info = "";
     $scope.mount_dropdown = [];
@@ -178,36 +174,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
                 } else {
                     $scope.internetLost = true;
                 }
-            })
-    };
-
-    $scope.getLmsWaState = function() {
-        $http.get('api/helper.php?lmswastate')
-            .success(function (data) {
-                if (data !== '') {
-                    $scope.lmswastate = parseInt(data) == 1;
-                } else {
-                    $scope.lmswastate = false;
-                }
-            })
-    };
-
-    $scope.switchLmsWaState = function() {
-        $scope.lmswastate = !$scope.lmswastate;
-        var val = 0;
-        if ($scope.lmswastate) {
-            val = 1;
-        }
-        $http.get('api/helper.php?lmswa=' + val)
-            .success(function (data) {
-                $scope.getLmsWaState();
-            })
-    }
-
-    $scope.resetWaLog = function() {
-        $http.get('api/helper.php?lmswalogreset')
-            .success(function (data) {
-
             })
     };
 
@@ -798,61 +764,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
       $scope.collapseLL = !$scope.collapseLL;
     }
 
-    $scope.getLogPorts = function() {
-      $http.get('api/helper.php?getlogports')
-            .success(function (data) {
-              $scope.logports = data == "1";
-            });
-      $http.get('api/helper.php?checklogports')
-            .success(function (data) {
-              $scope.logportsRunning = data.replace("\n", "") != "0";
-            });
-    };
-
-    $scope.setLogPorts = function() {
-      var log = "1";
-      if ($scope.logports) {
-        log = "0";
-      }
-      $http.get('api/helper.php?setlogports=' + log)
-            .success(function (data) {
-              $scope.logports = !$scope.logports;
-              $http.get('api/helper.php?checklogports')
-                    .success(function (data) {
-                      $scope.logportsRunning = data.replace("\n", "") != "0";
-                    });
-            });
-    };
-
-    $scope.downloadPortLogs = function() {
-
-    };
-
-    $scope.removePa = function() {
-      document.getElementById("loadingsymbol").style.display = "block";
-      $http.get('api/helper.php?removepulseaudio')
-            .success(function () {
-                location.href = "/scripts/reboot.php?update=true";
-            });
-    };
-
-    $scope.getPa = function() {
-      $http.get('api/helper.php?checkpulseaudio')
-            .success(function (data) {
-                var arr = data.split(';');
-                if (arr[0] == "0") {
-                  $scope.pastatus.running = 'Nein';
-                } else {
-                  $scope.pastatus.running = 'Ja';
-                }
-                if (arr[1] == "installed\n") {
-                  $scope.pastatus.installed = 'Ja';
-                } else {
-                  $scope.pastatus.installed = 'Nein';
-                }
-            });
-    }
-
     $scope.checkLmsStatus = function() {
       $http.get('api/helper.php?check_lms')
           .success(function (data) {
@@ -906,14 +817,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
                 } else {
                     $scope.lmsCB = 0;
                 }
-            });
-    };
-
-    $scope.resetLms = function () {
-      document.getElementById("loadingsymbol").style.display = "block";
-        $http.get('api/helper.php?reset_lms')
-            .success(function (data) {
-                location.href = "scripts/reboot.php";
             });
     };
 
@@ -2412,7 +2315,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     $interval($scope.checkInternetConnection, 60000);
     $interval($scope.checkEqStatus, 60000);
     $scope.getDevices();
-    $scope.getLogPorts();
 });
 
 app.controller('SpeechPreviewController', function ($scope, $http, $window) {

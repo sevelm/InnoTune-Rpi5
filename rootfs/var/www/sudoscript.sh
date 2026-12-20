@@ -38,8 +38,7 @@ case "$1" in
      store_settings) exec /usr/bin/python3 -I /var/www/innotune_backup.py export;;
      restore_settings) exec /usr/bin/python3 -I /var/www/innotune_backup.py restore "${@:2}";;
      updaterunning) casound=$(ps ax | grep "create_asound.sh" | grep -v grep | wc -l)
-                    rmpa=$(ps ax | grep "sudoscript.sh removepa" | grep -v grep | wc -l)
-                    echo "$((casound + rmpa))";;
+                    echo "$casound";;
      set_linein) /var/www/set_linein.sh "$2" "$3" "$4" "$5";;
      setplayer) /etc/init.d/setplayer restart;;
      shnet) exec /var/www/show_network.sh "$2";;
@@ -63,12 +62,6 @@ case "$1" in
               mpc repeat off;;
      mpdrepeat) mpc repeat on;;
      reboot) reboot;;
-     reset_lms) touch /run/innotune-lms-stopped || exit 1
-                update-rc.d logitechmediaserver remove
-                /etc/init.d/logitechmediaserver stop
-                kill $(ps cax | grep squeezeboxserve | awk '{print $1}')
-                rm /opt/server.prefs
-                rm /var/lib/squeezeboxserver/prefs/server.prefs;;
      stop_lms) touch /run/innotune-lms-stopped || exit 1
                update-rc.d logitechmediaserver remove
                /etc/init.d/logitechmediaserver stop
@@ -94,14 +87,6 @@ case "$1" in
      itunesmount) sudo /var/www/itunesmnt.sh "$2" "$3" "$4";;
      itunesrefresh) sudo /var/www/itunesrefresh.sh;;
      itunesunmount) sudo /var/www/itunesumnt.sh;;
-     checkpa) out=$(ps cax | grep pulseaudio | wc -l)
-              out2=$(dpkg-query -W -f='${Status}\n' pulseaudio | cut -d ' ' -f 3)
-              echo "$out;$out2";;
-     logports) killall tcpdump
-               sudo /var/www/logports.sh "$2" &> /dev/null;;
-     checklogports) out=$(sudo ps cax | grep tcpdump | wc -l)
-                    echo "$out";;
-     removepa) sudo apt-get -y purge pulseaudio;;
      addradio) sudo /var/www/radiohistory.sh "$2" "$3";;
      reset) OUTPUT=$(/var/www/reset.sh "$2")
             echo "$OUTPUT";;
@@ -138,40 +123,6 @@ case "$1" in
                 IFS=';' read -ra data <<< "$options"
                 printf "${data[0]};$3" > "/opt/innotune/settings/gpio/mute/state$2"
                 /var/www/mutereg.sh "$2";;
-    lmswa)
-      exec 9>/run/innotune-playlist-monitor.lock || exit 1
-      flock -x 9 || exit 1
-      settings=/opt/innotune/settings/lmswa.txt
-      unit=innotune-playlist-monitor.service
-      saved=$(head -n1 "$settings" 2>/dev/null)
-      case "$2" in
-          0|1) state=$2 ;;
-          sync) state=0; [[ $saved == 1 ]] && state=1 ;;
-          *) exit 2 ;;
-      esac
-
-      if [[ $state == 1 ]]; then
-          if ! systemctl is-active --quiet "$unit"; then
-              # Retire a parser started by the previous netcat pipeline.
-              killall lmslistener.sh 2>/dev/null || true
-              # A stopped transient unit can still be loaded until systemd collects it.
-              if [[ $(systemctl show "$unit" -p LoadState --value) != loaded ]] || ! systemctl start "$unit"; then
-                  systemd-run --quiet --collect --unit="$unit" --service-type=notify \
-                      --property=Restart=on-failure --property=RestartSec=2 --property=TimeoutStopSec=3 \
-                      --property=StandardOutput=null /usr/bin/python3 -I /var/www/innotune_knx_events.py \
-                      --playlist-monitor || exit 1
-              fi
-          fi
-      else
-          if [[ $(systemctl show "$unit" -p LoadState --value) == loaded ]]; then
-              systemctl stop "$unit" || exit 1
-          fi
-          killall lmslistener.sh 2>/dev/null || true
-      fi
-      if [[ $2 != sync && $saved != "$state" ]]; then
-          printf '%s' "$state" > "$settings" || exit 1
-      fi
-    ;;
     knxjournal_latest) journalctl -uknxd -n 15;;
     knxjournal_since) journalctl -uknxd --since="$2";;
     journal_size) journalctl --disk-usage;;

@@ -32,7 +32,7 @@ USB = {'mapping.txt', 'mapping_current.txt', '80-usb-audio-id.rules', '90-usb-au
 LIST_TYPES = {'.m3u', '.m3u8'}
 SOUND_TYPES = set('.wav .wave .mp3 .flac .ogg .oga .opus .aac .m4a .aif .aiff .alac .wma .ape .mpc .wv .dsf .dff .mka .mp4 .ac3 .amr .au .snd .spx .tta .mod .s3m .xm .it'.split())
 SETTINGS = set(('all_lms_players.txt knx.txt knxcallbacks knxcmd.txt knxdefaultradios.txt knxradios.txt '
-                'knxrun.txt lmswa.txt logitechmediaserver.txt logports mpdvolplay.txt netmount.txt '
+                'knxrun.txt logitechmediaserver.txt mpdvolplay.txt netmount.txt '
                 'network.txt password.txt sendmail_data.txt udp.txt upnpbridge.xml web_settings.txt wlan.txt '
                 'wpa_supplicant.conf gpio/fan_options voiceoutput/voicersskey.txt').split())
 

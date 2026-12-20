@@ -20,9 +20,9 @@ KNX_LOCK = '/run/innotune-knx-run.lock'
 PLAYER_LOCK = '/run/innotune-players.lock'
 LOCKS = ('/var/lib/innotune/server-update/update.lock', '/run/innotune-php/update.lock',
          '/run/lock/innotune-settings-backup.lock', PLAYER_LOCK, KNX_LOCK,
-         '/run/innotune-playlist-monitor.lock', '/run/innotune-linein.lock')
+         '/run/innotune-linein.lock')
 UNITS = ('lyrionmusicserver', 'lighttpd', 'innotune-php', 'mpd', 'xplhub', 'innotune-rack',
-         'avahi-daemon', 'nqptp', 'knxd', 'innotune-knx-feedback', 'innotune-playlist-monitor',
+         'avahi-daemon', 'nqptp', 'knxd', 'innotune-knx-feedback',
          'innotune-players')
 LEVEL = {'off': 0, 'ok': 0, 'warn': 1, 'error': 2}
 
@@ -77,8 +77,6 @@ def restart(unit):
     if unit == 'lyrionmusicserver' and (LMS_STOP.exists() or setting('logitechmediaserver.txt') != '1'):
         return
     if unit.startswith(('knxd', 'innotune-knx')) and setting('knxrun.txt') != '1':
-        return
-    if unit == 'innotune-playlist-monitor' and setting('lmswa.txt') != '1':
         return
     if unit == 'xplhub' and (not xpl_enabled(units()) or 'eth0' not in network_interfaces()):
         return False
@@ -138,7 +136,7 @@ class Process:
 
 def processes():
     names = {'shairport-sync', 'librespot', 'squeezelite', 'aplay', 'arecord', 'playmonitor',
-             'knxd', 'knxtool', 'knxlistener.sh', 'knxcallback.sh', 'lmslistener.sh', 'xplhub',
+             'knxd', 'knxtool', 'knxlistener.sh', 'knxcallback.sh', 'xplhub',
              'set_player.sh', 'create_asound.s', 'set_linein.sh'}
     result = []
     for path in Path('/proc').glob('[0-9]*'):
@@ -305,8 +303,6 @@ class Watch:
         errors = sum(int(read(p, '0')) for p in Path('/sys/fs/ext4').glob('*/errors_count'))
         self.check('fs', 'Dateisystem', not (ro or errors), 'Nur lesbar' if ro else f'{errors} ext4-Fehler')
         logs = [Path(p) for p in ('/var/www/checkprocesses.log', '/var/log/knxlistener', '/var/log/knxcallback')]
-        logs.extend(Path('/var/www/InnoControl/log') / (name + '.log')
-                    for name in ('lmswa', 'tcpdump9090', 'tcpdump9000', 'udpdump3865'))
         if any(f.is_file() and not f.is_symlink() and f.stat().st_size > 2097152 for f in logs):
             self.check('logs', 'Protokolle', False, 'Größenlimit überschritten',
                        lambda: run('/usr/sbin/logrotate', '/etc/logrotate.d/innotune', timeout=10))
@@ -393,8 +389,6 @@ class Watch:
             self.online = {p['playerid'].lower(): p for p in players.get('players_loop', []) if int(p.get('connected', 0))}
         self.check('lms', 'Lyrion', api and self.cli, 'Keine Antwort · ' + ('API' if not api else 'Steuerung'),
                    lambda: restart('lyrionmusicserver'), 'API und Steuerung erreichbar')
-        if self.cli and setting('lmswa.txt') == '1':
-            self.subscription(False)
 
     def xpl(self):
         label = 'Lokaler xPL-Hub'
@@ -406,10 +400,10 @@ class Watch:
             hub = any(p.alive and 3865 in (self.udp.get(fd) for fd in p.fds.values()) for p in self.named('xplhub'))
             self.check('xpl', label, hub, 'UDP-Port nicht belegt', lambda: restart('xplhub'), 'UDP 3865 gebunden')
 
-    def subscription(self, knx):
-        unit = 'innotune-knx-feedback' if knx else 'innotune-playlist-monitor'
-        label = 'KNX · Rückmeldungen' if knx else 'Lyrion · Playlist-Überwachung'
-        script = 'knxcallback.sh' if knx else 'lmslistener.sh'
+    def knx_feedback(self):
+        unit = 'innotune-knx-feedback'
+        label = 'KNX · Rückmeldungen'
+        script = 'knxcallback.sh'
         parser = any(p.alive and '/var/www/' + script in p.args for p in self.named(script))
         if not Path('/var/www/innotune_knx_events.py').is_file():
             self.check(unit, label, parser, 'Älteren Listener prüfen', success='Listener aktiv')
@@ -421,10 +415,8 @@ class Watch:
                 return
             if self.active(unit):
                 restart(unit)
-            elif knx:
-                run('/var/www/knxrun.sh', 'feedback-start', timeout=8)
             else:
-                run('/var/www/sudoscript.sh', 'lmswa', 'sync', timeout=8)
+                run('/var/www/knxrun.sh', 'feedback-start', timeout=8)
         self.check(unit, label, live, 'Ereignisverbindung fehlt', recover, 'Mit Lyrion verbunden')
 
     def knx(self):
@@ -487,7 +479,7 @@ class Watch:
         self.check('knx-input', 'KNX · Befehle', len(pairs) == 1, 'Empfangskette prüfen',
                    recover_listener if len(listeners) <= 1 and connected else None, detail)
         if self.cli:
-            self.subscription(True)
+            self.knx_feedback()
         else:
             self.put('innotune-knx-feedback', 'KNX · Rückmeldungen', 'Wartet auf Lyrion', 'off')
 

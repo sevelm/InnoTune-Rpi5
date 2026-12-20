@@ -53,7 +53,6 @@ if [[ "$1" -ne "1" ]] && [[ "$1" -ne "2" ]] && [[ "$1" -ne "3" ]]; then
     if [ "$INNOTUNE_GPIO_ENABLED" = 1 ]; then /var/www/src/readCoding > /dev/null 2>&1 & fi
     killall fanreg
     if [ "$INNOTUNE_GPIO_ENABLED" = 1 ]; then /var/www/fanreg.sh > /dev/null 2>&1 & fi
-    /var/www/checklogports.sh > /dev/null 2>&1 &
     # The old Ubuntu/Tinkerboard package updater is incompatible with this OS.
     killall playmonitor
     /var/www/src/playmonitor > /dev/null 2>&1 &
@@ -271,5 +270,4 @@ else
     done
 fi
 
-/var/www/sudoscript.sh lmswa sync
 exit 0

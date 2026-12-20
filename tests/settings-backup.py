@@ -88,6 +88,14 @@ class SettingsBackup(unittest.TestCase):
         out.seek(0)
         return out
 
+    def test_retired_diagnostics_are_not_exported(self):
+        for name in ('lmswa.txt', 'logports', 'logitechmediaserver.txt'):
+            write(self.old, SETTINGS + name, '1')
+        with zipfile.ZipFile(self.archive()) as archive:
+            self.assertNotIn('logports', archive.namelist())
+            self.assertNotIn('lmswa.txt', archive.namelist())
+            self.assertEqual(archive.read('logitechmediaserver.txt'), b'1')
+
     def test_round_trip(self):
         archive = self.archive()
         with zipfile.ZipFile(archive) as z:
@@ -141,6 +149,7 @@ class SettingsBackup(unittest.TestCase):
     def legacy_levels_archive(self, with_manifest, corrupt=False):
         out = io.BytesIO()
         members = dict(DEVICE_LEVELS)
+        members.update({'lmswa.txt': b'1', 'logports': b'1'})
         members['mpdvolplay.txt'] = self.presets
         members['settings_player/dev01.txt'] = b'1\nFixture Zone\n'
         with zipfile.ZipFile(out, 'w') as archive:
@@ -165,6 +174,8 @@ class SettingsBackup(unittest.TestCase):
                 self.assertEqual(self.target_preset.read_bytes(), self.presets)
                 self.assertEqual((self.new / SETTINGS / 'settings_player/dev01.txt').read_bytes(),
                                  b'1\nFixture Zone\n')
+                for retired in ('lmswa.txt', 'logports'):
+                    self.assertFalse((self.new / SETTINGS / retired).exists())
                 for name in DEVICE_LEVELS:
                     dest = self.new / SETTINGS / name
                     if name == 'status_vol_equal/dev10.txt':
