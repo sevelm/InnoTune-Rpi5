@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -386,6 +387,40 @@ esac
             self.assertEqual(w.checks['stream-zone']['level'], 'warn')
             self.assertTrue(all(c.args[1][0] == 'status' for c in query.call_args_list))
             self.assertFalse(w.pending)
+
+
+@unittest.skipUnless(shutil.which('php-cgi'), 'requires PHP CGI')
+class WatchdogApi(unittest.TestCase):
+    def test_only_wait_for_missing_first_report_during_boot(self):
+        with tempfile.TemporaryDirectory() as work:
+            folder = Path(work)
+            uptime = folder / 'uptime'
+            snapshot = folder / 'snapshot'
+            api = folder / 'api.php'
+            source = (ROOT / 'rootfs/var/www/InnoControl/api/watchdog.php').read_text()
+            api.write_text(source.replace('/proc/uptime', str(uptime))
+                           .replace('/run/innotune/watchdog.json', str(snapshot)))
+            (folder / 'sess_fixture').write_text('logged_in|b:1;')
+
+            def request(seconds, cookie='PHPSESSID=fixture'):
+                uptime.write_text(f'{seconds} 500.00\n')
+                env = dict(os.environ, REDIRECT_STATUS='200', REQUEST_METHOD='GET',
+                           SCRIPT_FILENAME=str(api), HTTP_COOKIE=cookie)
+                response = subprocess.check_output(['php-cgi', '-d', 'cgi.force_redirect=0', '-d',
+                    'session.save_path=' + work, '-d', 'session.name=PHPSESSID'], env=env)
+                return json.loads(response.split(b'\r\n\r\n', 1)[1])
+
+            self.assertEqual(request(10, ''), {'error': 'login_required'})
+            self.assertEqual(request(10), {'starting': True})
+            self.assertEqual(request(119.99), {'starting': True})
+            self.assertEqual(request(120), {'error': 'stale'})
+            self.assertEqual(request('invalid'), {'error': 'stale'})
+            snapshot.write_text('{')
+            self.assertEqual(request(91), {'error': 'stale'})
+            snapshot.write_text(json.dumps(dict(time=123, uptime=91, checks={'cards': {'level': 'warn'}})))
+            self.assertEqual(request(92)['checks'], [{'level': 'warn'}])
+            self.assertEqual(request(241)['time'], 123)
+            self.assertEqual(request(242), {'error': 'stale'})
 
 
 if __name__ == '__main__':

@@ -8,6 +8,11 @@ app.run(['$rootScope', '$http', '$interval', function (root, http, interval) {
     function refresh() {
         http.get('api/watchdog.php', {timeout: 5000, cache: false}).then(function (response) {
             var data = response.data;
+            if (data && data.starting === true && !data.checks) {
+                root.watchdog = {level: 'starting', text: 'System wird gestartet – erste Prüfung ausstehend'};
+                root.watchdogAlert = false;
+                return;
+            }
             if (!data || !Array.isArray(data.checks) || !data.checks.length) return unavailable();
             data.issues = [];
             data.rest = [];

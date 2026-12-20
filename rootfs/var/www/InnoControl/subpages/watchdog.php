@@ -3,6 +3,7 @@
     #watchdog-status .wd-row { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px 12px;
       padding:7px 0; border-top:1px solid #e0e0e0; overflow-wrap:anywhere }
     #watchdog-status .wd-row > span { margin-left:auto }
+    #watchdog-status .wd-starting { color:#006b80 }
     #watchdog-status .wd-ok { color:#17683b }
     #watchdog-status .wd-warn { color:#925400 }
     #watchdog-status .wd-error { color:#b3261e }

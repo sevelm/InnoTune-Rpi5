@@ -182,7 +182,7 @@ if (!isset($_SESSION["logged_in"]) && empty($_SESSION["logged_in"])) {
                         class="mdl-color-text--blue-grey-400 material-icons"
                         role="presentation">system_update_alt</i>Dokumente</a>
             <a id="updatesummaryanchor" name="routeanchors" class="mdl-navigation__link" href="#updatesummary"
-               ng-class="{'has-warning': watchdogAlert || (lmsstate != 'ok' && !watchdog.lmsStopped) || invalidEqZones.length || eqStatusUnavailable}">
+               ng-class="{'has-warning': watchdogAlert || (watchdog.level != 'starting' && lmsstate != 'ok' && !watchdog.lmsStopped) || invalidEqZones.length || eqStatusUnavailable}">
                 <i class="mdl-color-text--blue-grey-400 material-icons"
                    role="presentation">feedback</i>
                 Meldungen

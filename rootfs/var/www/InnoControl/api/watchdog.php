@@ -13,11 +13,18 @@ if ($_SERVER['REQUEST_METHOD'] !== 'GET') {
     exit;
 }
 
-$raw = @file_get_contents('/run/innotune/watchdog.json', false, null, 0, 262144);
+$snapshot = '/run/innotune/watchdog.json';
+$raw = @file_get_contents($snapshot, false, null, 0, 262144);
 $data = json_decode($raw === false ? '' : $raw, true);
-$uptime = @file_get_contents('/proc/uptime');
+$uptime = explode(' ', trim((string)@file_get_contents('/proc/uptime')))[0];
+$bootKnown = is_numeric($uptime) && (float)$uptime >= 0;
+// The first scheduled check runs 90 seconds after boot. Always show real results immediately.
+if ($bootKnown && (float)$uptime < 120 && $raw === false && !file_exists($snapshot)) {
+    echo '{"starting":true}';
+    exit;
+}
 $age = (int)$uptime - (int)($data['uptime'] ?? 0);
-if ($uptime === false || $age < 0 || $age > 150 || empty($data['checks']) || !isset($data['time'])) {
+if (!$bootKnown || $age < 0 || $age > 150 || empty($data['checks']) || !isset($data['time'], $data['uptime'])) {
     http_response_code(503);
     echo '{"error":"stale"}';
     exit;
