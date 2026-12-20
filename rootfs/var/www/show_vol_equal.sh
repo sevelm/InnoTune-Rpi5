@@ -34,73 +34,38 @@
 ################################################################################
 ################################################################################
 
-# removes leading zeros from card out (Amp 08 and 09 wont work otherwise)
-card=$(echo $1 | sed 's/^0*//')
+# Read all four softvol controls in one ALSA snapshot. Never store on a read.
+export LC_ALL=C
+[[ $1 =~ ^(0[1-9]|10)$ ]] || exit 1
+settings=/opt/innotune/settings
+mode=$(head -n1 "$settings/settings_player/dev$1.txt")
+case "$mode" in
+    1) suffix="_$1" ;;
+    2) suffix="li_$1" ;;
+    *) echo ';;;'; exit 0 ;;
+esac
 
-# check mode
-USB_DEV=$(cat /opt/innotune/settings/settings_player/dev$1.txt | head -n1  | tail -n1)
+# Older cards may only be accessible by their numeric index.
+snapshot=$(amixer -c "sndc$1" scontents 2>/dev/null) ||
+    snapshot=$(amixer -c "$((10#$1))" scontents 2>/dev/null) || exit 1
 
-split=""
-if [ $USB_DEV == 2 ]; then
-    split="li"
-fi
-
-# check if card starts with sndc prefix
-amixer -c sndc$1 get mpd_$1 &> /dev/null
-code=$(($?))
-if [ $code -gt 0 ]; then
-    echo "sndc$1 not found, exit code: $code"
-    amixer -c $card get mpd_$split$1 &> /dev/null
-    code=$(($?))
-    if [ $code -gt 0 ]; then
-        echo "card: $1 not found, exit code: $code"
-    else
-        echo "card: $1 found"
+# Preserve the original Front Right / last Front channel convention.
+declare -A level
+while IFS= read -r line; do
+    if [[ $line == "Simple mixer control "* ]]; then
+        name=${line#*\'}
+        name=${name%%\'*}
+    elif [[ $line =~ ^[[:space:]]+Front.*\[([0-9]+)%\] ]]; then
+        case "$name" in
+            "mpd$suffix"|"squeeze$suffix"|"airplay$suffix"|"LineIn$suffix")
+                level[$name]=${BASH_REMATCH[1]} ;;
+        esac
     fi
-    prefix="$card"
-else
-    prefix="sndc$1"
-fi
-
-echo "used card: $prefix"
-
-if [ $USB_DEV == 1 ]; then
-    MPD=$(amixer -c $prefix get mpd_$1 | grep Front | head -n3 | tail -n1 | cut -d[ -f2 | cut -d% -f1)
-fi
-if [ $USB_DEV == 2 ]; then
-    MPD=$(amixer -c $prefix get mpdli_$1 | grep Front | head -n3 | tail -n1 | cut -d[ -f2 | cut -d% -f1)
-fi
-
-if [ $USB_DEV == 1 ]; then
-    SQUEEZEBOX=$(amixer -c $prefix get squeeze_$1 | grep Front | head -n3 | tail -n1 | cut -d[ -f2 | cut -d% -f1)
-fi
-if [ $USB_DEV == 2 ]; then
-    SQUEEZEBOX=$(amixer -c $prefix get squeezeli_$1 | grep Front | head -n3 | tail -n1 | cut -d[ -f2 | cut -d% -f1)
-fi
-
-if [ $USB_DEV == 1 ]; then
-    AIRPLAY=$(amixer -c $prefix get airplay_$1 | grep Front | head -n3 | tail -n1 | cut -d[ -f2 | cut -d% -f1)
-fi
-if [ $USB_DEV == 2 ]; then
-    AIRPLAY=$(amixer -c $prefix get airplayli_$1 | grep Front | head -n3 | tail -n1 | cut -d[ -f2 | cut -d% -f1)
-fi
-
-if [ $USB_DEV == 1 ]; then
-    LINEIN=$(amixer -c $prefix get LineIn_$1 | grep Front | head -n3 | tail -n1 | cut -d[ -f2 | cut -d% -f1)
-fi
-if [ $USB_DEV == 2 ]; then
-    LINEIN=$(amixer -c $prefix get LineInli_$1 | grep Front | head -n3 | tail -n1 | cut -d[ -f2 | cut -d% -f1)
-fi
-
-sudo alsactl store
-
-echo -e "$MPD\n""$SQUEEZEBOX\n""$AIRPLAY\n""$LINEIN\n" > /opt/innotune/settings/status_vol_equal/dev$1.txt
+done <<< "$snapshot"
 
 case "$2" in
-    all) echo "$MPD;$SQUEEZEBOX;$AIRPLAY;$LINEIN";;
-    mpd) echo $MPD;;
-    squeeze) echo $SQUEEZEBOX;;
-    airplay) echo $AIRPLAY;;
-    linein) echo $LINEIN;;
-    *) echo "ERROR: invalid parameter: $1 (for $0)"; exit 1 ;;
+    all) echo "${level[mpd$suffix]};${level[squeeze$suffix]};${level[airplay$suffix]};${level[LineIn$suffix]}" ;;
+    mpd|squeeze|airplay) echo "${level[$2$suffix]}" ;;
+    linein) echo "${level[LineIn$suffix]}" ;;
+    *) exit 1 ;;
 esac

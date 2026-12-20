@@ -52,7 +52,7 @@ case "$1" in
      show_vol_equal) /var/www/show_vol_equal.sh "$2" "$3" ;;
      showsoundcard) /var/www/show_soundcard.sh "$2";;
      resetudev) exec /var/www/reset_udevrule.sh;;
-     set_vol) /var/www/set_vol.sh "$2" "$3" "$4";;
+     set_vol) exec /var/www/set_vol.sh "$2" "$3" "$4";;
      show_eq) /var/www/show_eq_settings.sh "$2";;
      reset_eq) exec /usr/bin/python3 -I /usr/local/lib/innotune/equalizer.py reset "${2-}";;
      set_eq) /var/www/set_eq_settings.sh "$2" "$3" "$4";;

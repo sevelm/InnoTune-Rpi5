@@ -1022,21 +1022,9 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
         if (id == null) {
             $scope.selectedDevice = null;
         } else {
-            //Volume
-            $http.get('api/helper.php?vol&dev=' + $scope.formatId(id))
-                .success(function (data) {
-                    var arr = data.split(";");
-                    if (data != 0) {
-                        for (var i = 0; i < $scope.devices.length; i++) {
-                            if ($scope.devices[i].id == id) {
-                                $scope.devices[i].vol.mpd = parseInt(arr[0]) / 10;
-                                $scope.devices[i].vol.squeezebox = parseInt(arr[1]) / 10;
-                                $scope.devices[i].vol.airplay = parseInt(arr[2]) / 10;
-                                $scope.devices[i].vol.linein = parseInt(arr[3]) / 10;
-                            }
-                        }
-                    }
-                });
+            if ($location.path() === '/volumemixer') {
+                $scope.getVolHttp(id);
+            }
             //Equalizer
             if (!$scope.eqProfileInvalid(id)) {
                 var readVersion = eqReadVersion[id];
@@ -1052,8 +1040,9 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
                     }
                 });
             }
-            //Line-In Status
-            $scope.getLineInStatus();
+            if ($location.path() === '/linein') {
+                $scope.getLineInStatus();
+            }
 
             for (var i = 0; i < $scope.devices.length; i++) {
                 if ($scope.devices[i].id == id) {
@@ -1136,12 +1125,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
             }
         }
       }
-    };
-
-    $scope.getAllVol = function () {
-        for (var i = 0; i < $scope.devices.length; i++) {
-            $scope.getVolHttp($scope.devices[i].id);
-        }
     };
 
     $scope.getVolHttp = function (id) {
@@ -1790,6 +1773,11 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
                                             if ($scope.devicestmp !== $scope.devices) {
                                                 $scope.devices = $scope.devicestmp;
                                             }
+                                            // Only Line-In shows all active source levels at once.
+                                            if ($location.path() === '/linein' && !offline &&
+                                                    (dev[0] == 1 || dev[0] == 2)) {
+                                                $scope.getVolHttp(tmp_id);
+                                            }
                                         }
                                     });
                             })(i);
@@ -1801,7 +1789,6 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
                         $scope.createDeviceTree();
                         $scope.getDeviceOnlineCount();
                         $scope.getAllMuteStates();
-                        $scope.getAllVol();
                         $scope.getKnxCallbacks();
                     }, 100);
                     });

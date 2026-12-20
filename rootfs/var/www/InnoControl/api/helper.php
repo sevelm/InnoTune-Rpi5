@@ -73,27 +73,29 @@ if (isset($_GET['check_lms'])) {
     }
 }
 
-//get volumes of device
-if (isset($_GET['vol'])) {
-    $dev = $_GET['dev'];
-    echo exec("sudo /var/www/sudoscript.sh show_vol_equal " . $dev . " all");
-}
-
-//set volumes of device
-if (isset($_GET['vol_set'])) {
-    $dev = $_GET['dev'];
-    $player = $_GET['player'];
-    $value = $_GET['value'];
-    exec("sudo /var/www/sudoscript.sh set_vol $dev $player $value");
-}
-
-//mute device
-if (isset($_GET['vol_mute'])) {
-    $dev = $_GET['dev'];
-    exec("sudo /var/www/sudoscript.sh set_vol $dev mpd 0");
-    exec("sudo /var/www/sudoscript.sh set_vol $dev squeeze 0");
-    exec("sudo /var/www/sudoscript.sh set_vol $dev airplay 0");
-    exec("sudo /var/www/sudoscript.sh set_vol $dev LineIn 0");
+// Source levels are read without changing the saved mixer state.
+if (isset($_GET['vol']) || isset($_GET['vol_set']) || isset($_GET['vol_mute'])) {
+    $dev = $_GET['dev'] ?? '';
+    if (!is_string($dev) || !preg_match('/^(0[1-9]|10)$/D', $dev)) {
+        http_response_code(400);
+        exit;
+    }
+    if (isset($_GET['vol'])) {
+        echo exec("sudo /var/www/sudoscript.sh show_vol_equal $dev all");
+    } else {
+        $mute = isset($_GET['vol_mute']);
+        $player = $mute ? 'mute' : ($_GET['player'] ?? '');
+        $value = $mute ? '0' : ($_GET['value'] ?? '');
+        if ((!$mute && !in_array($player, ['mpd', 'squeeze', 'airplay', 'LineIn'], true))
+            || !is_string($value) || !preg_match('/^[0-9]{1,3}(\.[0-9]+)?$/D', $value) || $value > 100) {
+            http_response_code(400);
+            exit;
+        }
+        exec("sudo /var/www/sudoscript.sh set_vol $dev $player $value", $output, $result);
+        if ($result !== 0) {
+            http_response_code(500);
+        }
+    }
 }
 
 //get equalizer of device
