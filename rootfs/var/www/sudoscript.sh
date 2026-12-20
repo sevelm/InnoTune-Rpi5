@@ -48,10 +48,11 @@ case "$1" in
      listwifi) exec /var/www/listwifis.sh "${2-}";;
      wlanform_test) exec /var/www/testwlan.sh --stdin-json;;
      wlanform_save) exec /var/www/setwlan.sh --stdin-json;;
-     create_asound) /var/www/create_asound.sh;;
+     create_asound) exec flock --close /run/lock/innotune-usb-reset.lock /var/www/create_asound.sh;;
      show_vol_equal) /var/www/show_vol_equal.sh "$2" "$3" ;;
      showsoundcard) /var/www/show_soundcard.sh "$2";;
      resetudev) exec /var/www/reset_udevrule.sh;;
+     amp_delivery) exec /var/www/reset_udevrule.sh --delivery;;
      set_vol) exec /var/www/set_vol.sh "$2" "$3" "$4";;
      show_eq) /var/www/show_eq_settings.sh "$2";;
      reset_eq) exec /usr/bin/python3 -I /usr/local/lib/innotune/equalizer.py reset "${2-}";;

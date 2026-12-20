@@ -1270,6 +1270,41 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
         });
     };
 
+    $scope.prepareInnoAmps = function (event) {
+        if ($scope.ampResetPending) return;
+        var confirm = $mdDialog.confirm()
+            .title('InnoAmps für die Auslieferung vorbereiten?')
+            .textContent('Alle USB-Zuordnungen und die Audiokonfiguration werden gelöscht. ' +
+                'Zone 01 wird auf Normalbetrieb gestellt, die Zonen 02 bis 10 werden deaktiviert. ' +
+                'Der Server bleibt eingeschaltet und startet nicht neu.')
+            .targetEvent(event)
+            .ok('InnoAmps zurücksetzen')
+            .cancel('Abbrechen');
+        $scope.ampResetPending = true;
+        $mdDialog.show(confirm).then(function () {
+            $scope.ampResetMessage = 'InnoAmps werden vorbereitet …';
+            var failure = 'Auslieferungszustand nicht bestätigt. Bitte vor dem Erstellen des Images die Zuordnungen prüfen.';
+            return $http.post('api/amp_delivery.php', {confirm: true}).then(function (response) {
+                if (!response.data || response.data.ok !== true) {
+                    $scope.ampResetMessage = failure;
+                    return;
+                }
+                // A fresh device scan would immediately rewrite the temporary USB mapping.
+                $scope.selectedDevice = null;
+                $scope.devices.forEach(function (device) {
+                    device.betrieb = device.id === 1 ? 'normalbetrieb' : 'deaktiviert';
+                });
+                $scope.ampResetMessage = 'USB-Zuordnungen gelöscht. Zone 01 ist im Normalbetrieb, ' +
+                    'Zonen 02 bis 10 sind deaktiviert. Für das Image jetzt den Server sauber herunterfahren. ' +
+                    'Die Audiokonfiguration erst auf der Zielanlage erzeugen.';
+            }, function (response) {
+                $scope.ampResetMessage = (response.data && response.data.error) || failure;
+            });
+        }, angular.noop).finally(function () {
+            $scope.ampResetPending = false;
+        });
+    };
+
     $scope.resetMapping = function (event) {
         var confirm = $mdDialog.confirm()
             .title('Bist du sicher?')

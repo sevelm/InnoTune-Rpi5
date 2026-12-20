@@ -5,6 +5,15 @@
     <div class="mdl-card__supporting-text mdl-grid">
         System-Typ: {{systemType}}<br>
     </div>
+    <div class="mdl-card__actions mdl-card--border">
+        <button type="button" class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect"
+                ng-click="prepareInnoAmps($event)" ng-disabled="ampResetPending">
+            InnoAmps Auslieferungszustand
+        </button>
+        <div class="mdl-card__supporting-text" role="status" aria-live="polite" ng-if="ampResetMessage">
+            {{ampResetMessage}}
+        </div>
+    </div>
 </div>
 <div class="demo-card-wide mdl-card mdl-shadow--2dp mdl-cell--top mdl-cell mdl-cell--12-col">
     <div class="mdl-card__title">
