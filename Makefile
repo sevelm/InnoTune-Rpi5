@@ -16,6 +16,9 @@ $(OUT)/mpdvolplay $(OUT)/ttsvolplay: LIBS := -lasound -lmpdclient
 $(OUT)/sendUDP: LIBS := -lmpdclient
 $(OUT)/gpio/readCoding $(OUT)/gpio/mutecard $(OUT)/gpio/fanreg: LIBS := -lwiringPi -pthread
 
-$(TARGETS): $(OUT)/%: $(SRC)/%.c
+$(OUT)/mpdvolplay: image/central-player/mpdvolplay.c
+$(filter-out $(OUT)/mpdvolplay,$(TARGETS)): $(OUT)/%: $(SRC)/%.c
+
+$(TARGETS):
 	@mkdir -p $(@D)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -o $@ $< $(LIBS) $(LDLIBS)

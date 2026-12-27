@@ -1,0 +1,10 @@
+diff --git a/rootfs/var/www/InnoControl/subpages/voiceoutput.php b/rootfs/var/www/InnoControl/subpages/voiceoutput.php
+index 3a835ca..2dac85d 100644
+--- a/rootfs/var/www/InnoControl/subpages/voiceoutput.php
++++ b/rootfs/var/www/InnoControl/subpages/voiceoutput.php
+@@ -123 +123 @@
+-        <div class="mdl-cell mdl-cell--8-col">Text wird nur ausgegeben wenn derzeit keine andere TTS-Ausgabe erfolgt.</div>
++        <div class="mdl-cell mdl-cell--8-col">Beginnt die Ansage mit Vorrang und kann eine laufende Ansage unterbrechen. Ohne diesen Parameter laufen die Ansagen nacheinander.</div>
+@@ -189 +189 @@
+-                <td><b>Nur Ausgeben wenn Kanal frei ist:</b></td>
++                <td><b>Ansage mit Vorrang</b></td>

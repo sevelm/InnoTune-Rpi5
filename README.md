@@ -10,6 +10,14 @@ Dieses Repository enthält die InnoTune-Software für den Raspberry Pi 5 und ist
 
 Der Update-Knopf vergleicht die Version in `version.txt` und übernimmt nur Änderungen an freigegebenen Programmdateien seit dem gespeicherten Git-Stand. Er installiert keine Systempakete und richtet keine Dienste ein. Änderungen etwa an `/etc/` stoppen das Update vor der ersten Änderung an den Programmdateien. Auch abweichende lokale Inhalte einer zu aktualisierenden Datei führen zum Abbruch.
 
+## Audio und Loxone
+
+Bei Aufrufen von `/api/mpdvol.php` werden die angegebenen Zonenlautstärken vor dem Start der ausgewählten Playlist gespeichert. `id=2&v01=10&play=1` startet beispielsweise Playlist 2 mit 10 Prozent für InnoAmp 01. Nicht übergebene Lautstärken bleiben erhalten. Für getrennte Ausgänge kann der Aufruf zum Beispiel `lr05=1&v05=10&vr05=20` enthalten.
+
+Die Quellenanpassung in InnoControl ist davon unabhängig. Die virtuellen Ausgänge für Lautstärke und Line-In verwenden weiterhin die bestehenden Schnittstellen. Der Zustand eines gedrückten Lautstärketasters liegt während der Laufzeit im RAM.
+
+Unter [image/](image/) sind die gesondert ins Image übernommenen Komponenten dokumentiert. Der Update-Knopf ändert keine kompilierten Programme und aktiviert keinen Loxone Music Server.
+
 ## Serverupdate veröffentlichen
 
 1. Den Unterschied unter [`rootfs/`](rootfs/) zum letzten freigegebenen Stand prüfen. Nur die von `product_file()` in [update-server.py](rootfs/usr/local/lib/innotune/update-server.py) unterstützten Dateien über den Update-Knopf verteilen. Systemänderungen für eine neue Image-Basis separat einplanen.
