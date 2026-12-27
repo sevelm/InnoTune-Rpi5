@@ -20,6 +20,8 @@ function supportError(string $reason): string {
         'label' => ['FW02', 'Gerätekennung vergeben', 'Bitte eine andere Kennung wählen.'],
         'board' => ['FW03', 'Gerätezuordnung abgelehnt', 'Der Support muss die Zuordnung zum Raspberry prüfen.'],
         'expired' => ['FW04', 'Anfrage abgelaufen', 'Bitte erneut auf Verbinden klicken.'],
+        'consent' => ['FW05', 'Neue Freigabe erforderlich', 'Vollzugriff bestätigen und erneut verbinden.'],
+        'operator' => ['FW06', 'Supportschlüssel unbekannt', 'Verbindung gestoppt. Bitte den Support kontaktieren.'],
         'dns' => ['FW10', 'Servername nicht auflösbar', 'Internetverbindung und DNS am Router prüfen.'],
         'tls' => ['FW11', 'Zertifikat nicht bestätigt', 'Datum und Uhrzeit des Geräts prüfen. Falls korrekt, den Support informieren.'],
         'timeout' => ['FW12', 'Zeitüberschreitung bei der Anmeldung', 'Internet und ausgehende HTTPS-Verbindungen über Port 443 prüfen.'],
@@ -80,8 +82,8 @@ if ($method === 'POST') {
     $action = $_POST['action'] ?? '';
     session_write_close();
     if (!in_array($action, ['enable', 'rename', 'disable'], true) ||
-        ($action === 'enable' && ($_POST['consent'] ?? '') !== 'yes')) {
-        denySupport(400, 'Bestätigung fehlt.');
+        ($action === 'enable' && ($_POST['consent'] ?? '') !== 'admin-v1')) {
+        denySupport(400, 'Bestätigung für Vollzugriff fehlt. Bitte Seite neu laden.');
     }
     $label = is_string($_POST['label'] ?? null) ? trim($_POST['label'], ' ') : '';
     if ($action !== 'disable' && !preg_match('/\A[A-Za-z0-9ÄÖÜäöüß][A-Za-z0-9ÄÖÜäöüß ._-]{0,47}\z/u', $label)) {
@@ -91,7 +93,7 @@ if ($method === 'POST') {
         [['pipe','r'], ['pipe','w'], ['file','/dev/null','a']], $pipes);
     if (!is_resource($child)) supportResult('setup');
     if ($action !== 'disable') {
-        fwrite($pipes[0], json_encode(['label' => $label, 'consent' => $action === 'enable']));
+        fwrite($pipes[0], json_encode(['label' => $label, 'consent' => $action === 'enable' ? 'admin-v1' : null]));
     }
     fclose($pipes[0]);
     $reason = trim((string)stream_get_contents($pipes[1], 100));
@@ -114,14 +116,15 @@ exec('/usr/bin/systemctl show -p LoadState -p UnitFileState -p ActiveState -p Su
 $enabled = $ret === 0 && in_array('UnitFileState=enabled', $lines, true);
 $running = $enabled && in_array('ActiveState=active', $lines, true) && in_array('SubState=running', $lines, true);
 $pending = !$enabled && is_file('/etc/innotune-support/pending');
+$adminAccess = is_file('/etc/innotune-support/admin.pub');
 $missing = in_array('LoadState=not-found', $lines, true) ||
            !is_file('/etc/systemd/system/innotune-fernwartung.service') && !$enabled && !$lines;
 $off = !$pending && ($missing || ($ret === 0 && in_array('UnitFileState=disabled', $lines, true) &&
        (in_array('ActiveState=inactive', $lines, true) || in_array('ActiveState=failed', $lines, true))));
 $status = match (true) {
-    $pending => 'Wartet auf Freigabe durch den InnoTune-Support',
+    $pending => 'Wartet auf Freigabe',
     $off => 'Aus',
-    $running => 'Aktiv · Tunnel verbunden',
+    $running => $adminAccess ? 'Verbunden · Vollzugriff' : 'Verbunden · Eingeschränkt',
     $enabled && in_array('SubState=auto-restart', $lines, true) => 'Tunnel getrennt · Neuer Versuch folgt …',
     $enabled && in_array('ActiveState=activating', $lines, true) => 'Verbindung wird aufgebaut …',
     $enabled => 'Freigegeben · Tunnel nicht verbunden',
@@ -161,11 +164,15 @@ h1{font-size:1.65rem;font-weight:500}a{color:#006e81}strong{background:#edf4f5;d
 label{display:flex;gap:.6rem;align-items:flex-start}
 input[type=checkbox]{width:1.2rem;height:1.2rem;flex-shrink:0}
 input[type=text]{box-sizing:border-box;width:100%;margin:.3rem 0;padding:.6rem;font:inherit;border:1px solid #879aa1;border-radius:4px}
-label[for=label]{font-weight:600}small{display:block;margin-bottom:1rem}
+label[for=label]{font-weight:600}
+details,small{display:block;margin:1rem 0;color:#58656b;font-size:.9rem}
+summary{cursor:pointer;color:#006e81}
+dl{margin:.5rem 0 1rem}dt{font-size:.9rem;color:#58656b}
+dd{margin:0 0 .6rem;font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
 button[value=rename]{background:#e4f2f0;color:#005249;margin:0 .6rem .5rem 0}
 form{margin-top:1.4rem}
 button{font:inherit;border:0;border-radius:.2rem;color:white;padding:.7rem 1rem;margin:1.3rem 0;background:#007466;cursor:pointer}
-button[value=disable]{background:#b22626}small{color:#58656b}
+button[value=disable]{background:#b22626}
 #diagnose{margin-top:1rem;padding:1rem;border-left:4px solid #b87312;background:#fff6e6;color:#633500}
 #diagnose h2{margin:0;font-size:1.04rem}#diagnose pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;margin:.5rem 0}
 #diagnose button{margin:.4rem 0 0;background:transparent;color:inherit;padding:.45rem .7rem;border:1px solid currentColor}
@@ -180,30 +187,38 @@ button[value=disable]{background:#b22626}small{color:#58656b}
 <button type="button" id="copy">Diagnose kopieren</button>
 <span id="copied" role="status"></span>
 </section>
-<p>Der InnoTune-Support kann per SSH auf diesem Gerät Befehle ausführen und lesbare Dateien einsehen. Das Supportkonto hat keine Administratorrechte.</p>
-<p>Bei der ersten Verbindung bestätigt der Support deine Anfrage. Die Freigabe bleibt auch nach einem Neustart aktiv. „Trennen“ beendet laufende Sitzungen und die Freigabe.</p>
 <?php if ($pending): ?>
-<p>Gerätekennung <b><?= htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></b></p>
+<p>Du kannst die Seite sofort schließen.</p>
+<b>Dem Support mitteilen</b>
+<dl>
+<dt>Gerätekennung</dt><dd><?= htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></dd>
 <?php $code = trim((string)@file_get_contents('/etc/innotune-support/code.txt')); ?>
-<?php if (preg_match('/\A[0-9]{8}\z/', $code)): ?>
-<p>Prüfnummer <b><?= substr($code, 0, 4) . ' ' . substr($code, 4) ?></b></p>
-<?php endif; ?>
-<p>Nenne dem Support deine Kennung und die angezeigte Prüfnummer. Danach kannst du diese Seite schließen. Nach der Freigabe verbindet sich das Gerät automatisch.</p>
+<dt>Prüfnummer</dt><dd><?= preg_match('/\A[0-9]{8}\z/', $code) ? substr($code, 0, 4) . ' ' . substr($code, 4) : 'Bitte Status aktualisieren' ?></dd>
+</dl>
 <?php endif; ?>
 <form method="post">
 <input type="hidden" name="token" value="<?= htmlspecialchars($token, ENT_QUOTES, 'UTF-8') ?>">
 <?php if ($off || $enabled): ?>
 <label for="label">Gerätekennung</label>
 <input type="text" name="label" id="label" required maxlength="48" autocomplete="off" spellcheck="false"
-       pattern="[A-Za-z0-9ÄÖÜäöüß][A-Za-z0-9ÄÖÜäöüß ._\-]{0,47}" aria-describedby="hint"
+       pattern="[A-Za-z0-9ÄÖÜäöüß][A-Za-z0-9ÄÖÜäöüß ._\-]{0,47}"
        value="<?= htmlspecialchars($label, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?>">
-<small id="hint">Nenne die Kennung dem Support. Sie bleibt auch offline sichtbar. Das Gerät sendet die Kennung, einen Prüfwert der Hardwarekennung und öffentliche Schlüssel an den InnoCharge-Server.</small>
+<details>
+<summary>Zugriff und Daten</summary>
+<p>Mit Vollzugriff kann der Support alle Dateien lesen und ändern, Software installieren und das Gerät neu starten.</p>
+<p>Der InnoCharge-Server erhält die Kennung, einen Prüfwert der Hardwarekennung und öffentliche Schlüssel. Die Kennung bleibt auch offline sichtbar.</p>
+</details>
 <?php endif; ?>
 <?php if ($off): ?>
-<label><input type="checkbox" name="consent" value="yes" required>Ich erlaube dem InnoTune-Support diesen Zugriff bis zum Widerruf.</label>
+<label><input type="checkbox" name="consent" value="admin-v1" required>Ich erlaube dem InnoTune-Support Vollzugriff bis zum Trennen, auch nach einem Neustart.</label>
 <button name="action" value="enable">Verbinden</button>
 <?php else: ?>
-<?php if ($enabled): ?><button name="action" value="rename">Kennung speichern</button><?php endif; ?>
+<?php if ($enabled && $adminAccess): ?>
+<small>„Trennen“ beendet den Zugriff sofort.</small>
+<button name="action" value="rename">Kennung speichern</button>
+<?php elseif ($enabled): ?>
+<small>Für Vollzugriff trennen und erneut verbinden.</small>
+<?php endif; ?>
 <button name="action" value="disable" formnovalidate><?= $pending ? 'Anfrage zurückziehen' : 'Trennen' ?></button>
 <?php endif; ?>
 </form>

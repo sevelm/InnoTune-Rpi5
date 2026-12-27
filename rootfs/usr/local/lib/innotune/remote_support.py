@@ -22,9 +22,12 @@ MANAGER = 'innotune-fernwartung.service'
 LOCAL = 'innotune-support-sshd.service'
 WAIT = 'innotune-fernwartung-anfrage.service'
 SERVER = 'ocpp.innocharge.at'
-HELP = 'innotune-help'
 LINK = 'innotune-link'
-HOME = '/var/lib/innotune-support'
+CONSENT = 'admin-v1'
+# Only the public fingerprint is shipped. The relay cannot substitute a technician key.
+SUPPORT_PIN = 'f4f1b4c47f4c30a83b8239e8e57bd933b202b5091ee1aa4cf9ed77811b87b59a'
+PREVIOUS_UNIT = '012da1fe0ff22f5bb220efefebf704a3796f778b4eb8b0cd8bd5aa1cf9ab4f01'
+PREVIOUS_DAEMON = 'fe3dac31bd297c69fc3d69858aed0f9827599b507c04d3c9d04f88d16f9bd801'
 ISSUE = Path('/run/innotune-support-problem')
 ENV = {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'LC_ALL': 'C', 'HOME': '/'}
 
@@ -88,10 +91,11 @@ WantedBy=multi-user.target
 """
 
 LOCAL_UNIT = """[Unit]
-Description=InnoTune Fernwartung - lokaler SSH-Zugang
+Description=InnoTune Fernwartung - freigegebener Administratorzugang
 PartOf=innotune-fernwartung.service
 StopWhenUnneeded=yes
 After=ssh.service
+ConditionPathExists=/etc/innotune-support/admin.pub
 
 [Service]
 ExecCondition=/usr/bin/sha256sum --status -c /etc/innotune-support/board.sha256
@@ -102,18 +106,6 @@ KillMode=control-group
 TimeoutStopSec=5s
 Restart=on-failure
 RestartSec=5
-NoNewPrivileges=yes
-PrivateTmp=yes
-ProtectHome=tmpfs
-BindPaths=/var/lib/innotune-support:/home/innotune-help
-ProtectSystem=strict
-ReadWritePaths=/home/innotune-help
-IPAddressDeny=any
-IPAddressAllow=localhost
-InaccessiblePaths=-/run/dbus -/run/systemd/private
-ProtectKernelTunables=yes
-ProtectKernelModules=yes
-ProtectControlGroups=yes
 """
 
 DAEMON = """# Separater SSH-Eingang. Der SSH-Dienst im lokalen Netz bleibt unverändert.
@@ -122,9 +114,12 @@ ListenAddress 127.0.0.1
 Port 22118
 HostKey /etc/innotune-support/host
 PidFile none
-AuthorizedKeysFile /etc/innotune-support/support.pub
-AllowUsers innotune-help@127.0.0.1
-PermitRootLogin no
+AuthorizedKeysFile /etc/innotune-support/admin.pub
+AllowUsers root@127.0.0.1
+PermitRootLogin prohibit-password
+StrictModes yes
+PubkeyAuthentication yes
+DisableForwarding yes
 PasswordAuthentication no
 KbdInteractiveAuthentication no
 AuthenticationMethods publickey
@@ -344,36 +339,37 @@ def account(name, home, shell):
 
 def setup(config):
     if (not isinstance(config, dict) or not key_ok(config.get('relay')) or not key_ok(config.get('support'))
-            or type(config.get('port')) is not int or not 22000 <= config['port'] <= 22999 or
-            not isinstance(config.get('user'), str) or not re.fullmatch(r'it[0-9]{1,8}-link', config['user'])):
+            or type(config.get('port')) is not int or not 22200 <= config['port'] <= 22999 or
+            config.get('user') != 'it00-link'):
         raise Refused('conflict')
+    if hashlib.sha256(base64.b64decode(config['support'])).hexdigest() != SUPPORT_PIN:
+        raise Refused('operator')
     link = LINK_UNIT.replace('@PORT@', str(config['port'])).replace('@USER@', config['user'])
     fixed = {ROOT / 'relay.known_hosts': SERVER + ' ssh-ed25519 ' + config['relay'] + '\n',
              ROOT / 'support.pub': 'ssh-ed25519 ' + config['support'] + '\n',
              ROOT / 'sshd.conf': DAEMON, UNITS / LOCAL: LOCAL_UNIT, UNITS / MANAGER: link}
+    # Upgrade only the exact, inactive v1 service definitions on renewed consent.
+    previous = {ROOT / 'sshd.conf': PREVIOUS_DAEMON, UNITS / LOCAL: PREVIOUS_UNIT}
+    migrate = set()
     for path, data in fixed.items():
         if path.exists() or path.is_symlink():
             safe(path)
             if path.read_text('utf-8') != data:
-                raise Refused('conflict')
-    ready = (ROOT / 'ready').exists() and all(path.exists() for path in fixed)
+                if (path not in previous or hashlib.sha256(path.read_bytes()).hexdigest() != previous[path]
+                        or enabled(MANAGER) or system('is-active', '--quiet', LOCAL, check=False).returncode == 0):
+                    raise Refused('conflict')
+                migrate.add(path)
+    ready = ROOT / 'ready'
     account(LINK, '/nonexistent', '/usr/sbin/nologin')
-    support = account(HELP, '/home/' + HELP, '/bin/bash')
-    home = Path(HOME)
-    if not home.exists():
-        home.mkdir(mode=0o700)
-        os.chown(home, support.pw_uid, support.pw_gid)
-    if home.is_symlink() or not home.is_dir() or home.stat().st_uid != support.pw_uid:
-        raise Refused('conflict')
-    if ready:
+    if ready.is_file() and ready.read_text('ascii') == CONSENT and not migrate and all(p.exists() for p in fixed):
         return
     for path, data in fixed.items():
-        put(path, data, 0o644, fixed=True)
+        put(path, data, 0o644, fixed=path not in migrate)
     if not Path('/run/sshd').exists():
         run('/usr/bin/install', '-d', '-m', '0755', '/run/sshd')
     run('/usr/sbin/sshd', '-t', '-f', str(ROOT / 'sshd.conf'))
     system('daemon-reload')
-    put(ROOT / 'ready', '1\n', 0o644)
+    put(ready, CONSENT, 0o644)
 
 
 def enabled(name):
@@ -388,26 +384,6 @@ def start():
         system('enable', '--now', '--no-block', MANAGER)
 
 
-def pilot(name, action):
-    # The first preconfigured system has its own credentials, units and paths.
-    if not all((UNITS / f).is_file() for f in (LOCAL, MANAGER)) or (ROOT / 'owner').exists():
-        raise Refused('conflict')
-    run('/usr/bin/sha256sum', '--status', '-c', str(ROOT / 'board.sha256'))
-    label = ROOT / 'label.txt'
-    st = label.lstat()
-    if st.st_uid or not stat.S_ISREG(st.st_mode) or st.st_mode & 0o002:
-        raise Refused('conflict')
-    code, _ = post({'label': name}, (ROOT / 'label.token').read_text('ascii').strip())
-    if code != 204:
-        raise Refused('network')
-    if label.read_text('utf-8') != name:
-        with label.open('w', encoding='utf-8') as f:
-            f.write(name)
-            f.flush()
-            os.fsync(f.fileno())
-    if action == 'enable':
-        start()
-
 
 def pending_clear():
     (ROOT / 'pending').unlink(missing_ok=True)
@@ -419,6 +395,8 @@ def pending_clear():
 def disable():
     # Stop access locally even with no internet. Pending requests also lapse
     # at the relay when the periodic exchange stops.
+    # Revoke the dedicated login key before stopping existing sessions, even offline.
+    (ROOT / 'admin.pub').unlink(missing_ok=True)
     pending = ROOT / 'pending'
     saved = pending.read_bytes() if pending.is_file() else None
     pending.unlink(missing_ok=True)
@@ -436,6 +414,7 @@ def disable():
     if saved:
         try:
             data = json.loads(saved)
+            data.pop('consent', None)
             post(dict(data, op='cancel'), (ROOT / 'device.token').read_text('ascii'))
         except (ValueError, OSError, http.client.HTTPException, Refused):
             pass
@@ -450,6 +429,8 @@ def perform(action, name):
         if not pending.is_file():
             return 0
         data = json.loads(pending.read_bytes())
+        if data.pop('consent', None) != CONSENT:
+            raise Refused('consent')
         if data['board'] != board_id():
             raise Refused('board')
         if any(public(k) != data[k] for k in ('host', 'link')):
@@ -463,8 +444,9 @@ def perform(action, name):
         if action == 'rename' and not enabled(MANAGER):
             raise Refused('conflict')
         if (ROOT / 'label.token').exists():
-            pilot(name, action)
-            return 0
+            raise Refused('conflict')
+        if action == 'rename' and not (ROOT / 'admin.pub').is_file():
+            raise Refused('consent')
         data = provision_identity()
         nonce = json.loads(pending.read_bytes())['nonce'] if pending.is_file() else secrets.token_hex(32)
         data.update(label=name, nonce=nonce)
@@ -478,7 +460,7 @@ def perform(action, name):
         changed = put(UNITS / WAIT, REQUEST_UNIT, 0o644, fixed=True)
         put(ROOT / 'label.txt', name, 0o644)
         put(ROOT / 'code.txt', check_code(secret, data), 0o644)
-        put(pending, json.dumps(data))
+        put(pending, json.dumps(dict(data, consent=CONSENT)))
         (ROOT / 'error').unlink(missing_ok=True)
         try:
             if changed or not enabled(WAIT):
@@ -496,7 +478,15 @@ def perform(action, name):
     setup(config)
     put(ROOT / 'label.txt', name, 0o644)
     if action != 'rename':
-        start()
+        grant = ROOT / 'admin.pub'
+        key = 'from="127.0.0.1",restrict,pty ssh-ed25519 ' + config['support'] + '\n'
+        created = put(grant, key, 0o600, fixed=True)
+        try:
+            start()
+        except Exception:
+            if created:
+                grant.unlink(missing_ok=True)
+            raise
     pending_clear()
     (ROOT / 'error').unlink(missing_ok=True)
     return 0
@@ -527,7 +517,7 @@ def locked_action(action, fcntl):
         fcntl.flock(lock, fcntl.LOCK_EX)
         try:
             data = json.loads(sys.stdin.buffer.read(512)) if action in ('enable','rename') else {}
-            if not isinstance(data, dict) or (action == 'enable' and data.get('consent') is not True):
+            if not isinstance(data, dict) or (action == 'enable' and data.get('consent') != CONSENT):
                 raise Refused('invalid')
             result = perform(action, data.get('label'))
             ISSUE.unlink(missing_ok=True)

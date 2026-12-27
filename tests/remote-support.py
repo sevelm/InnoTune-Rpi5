@@ -1,5 +1,7 @@
 """Opt-in state transitions only. No shell, systemd, accounts, or network."""
 import base64
+import hashlib
+import json
 import importlib.util
 import socket
 import ssl
@@ -32,13 +34,14 @@ class Device(unittest.TestCase):
         self.active = set()
         self.calls = []
         self.generated = []
-        self.config = dict(user='it42-link',port=22142,relay=key(3),support=key(4))
+        self.config = dict(user='it00-link',port=22242,relay=key(4),support=key(3))
         self.post = Mock(return_value=(202,None))
         home = base/'home'
         home.mkdir()
         self.accounts = Mock(return_value=SimpleNamespace(pw_uid=home.stat().st_uid))
         mocks = patch.multiple(client, ROOT=self.root, UNITS=self.units, BOARD=self.board,
-                               HOME=str(home), post=self.post, system=self.system, run=Mock(),
+                               SUPPORT_PIN=hashlib.sha256(base64.b64decode(key(3))).hexdigest(),
+                               post=self.post, system=self.system, run=Mock(),
                                account=self.accounts, safe=Mock(), put=self.put, public=self.public)
         mocks.start()
         self.addCleanup(mocks.stop)
@@ -77,6 +80,7 @@ class Device(unittest.TestCase):
         self.assertEqual(self.accounts.call_count,0)
         self.assertFalse((self.units/client.MANAGER).exists())
         self.assertFalse((self.units/client.LOCAL).exists())
+        self.assertFalse((self.root/'admin.pub').exists())
 
     def test_wait_approve_repeat_disable_reenable(self):
         self.waiting()
@@ -94,7 +98,8 @@ class Device(unittest.TestCase):
         self.assertEqual(self.active, {client.MANAGER})
         self.assertFalse((self.root/'pending').exists())
         self.assertFalse((self.root/'code.txt').exists())
-        self.assertIn('127.0.0.1:22142:127.0.0.1:22118 it42-link@', (self.units/client.MANAGER).read_text())
+        self.assertIn('127.0.0.1:22242:127.0.0.1:22118 it00-link@', (self.units/client.MANAGER).read_text())
+        self.assertIn('from="127.0.0.1",restrict,pty ssh-ed25519 '+key(3), (self.root/'admin.pub').read_text())
         self.assertIn('127.0.0.1', (self.root/'sshd.conf').read_text(encoding='utf-8'))
         contents = {p.name:p.read_bytes() for p in self.units.iterdir()}
         self.assertEqual(len(contents),3)
@@ -105,9 +110,11 @@ class Device(unittest.TestCase):
         self.post.reset_mock()
         self.assertEqual(client.perform('disable',None),0)
         self.post.assert_not_called()
+        self.assertFalse((self.root/'admin.pub').exists())
         self.assertEqual(self.active,set())
         self.assertEqual(client.perform('enable','Anlage 2'),0)
         self.assertEqual(self.active, {client.MANAGER})
+        self.assertTrue((self.root/'admin.pub').exists())
         self.assertEqual(self.generated,['host','link'])
         self.assertEqual(contents,{p.name:p.read_bytes() for p in self.units.iterdir()})
         self.assertEqual(self.post.call_args.args[1],first[1])
@@ -134,19 +141,85 @@ class Device(unittest.TestCase):
                 client.setup(dict(self.config,**change))
         self.accounts.assert_not_called()
 
-    def test_reuse_manually_provisioned_device(self):
+    def test_pilot_cannot_gain_admin_rights(self):
         self.root.mkdir()
         for name in (client.LOCAL, client.MANAGER):
             (self.units/name).write_text('existing')
         (self.root/'label.token').write_text('c'*64)
         (self.root/'label.txt').write_text('B')
         self.post.return_value = (204,None)
-        with patch.object(Path,'lstat',return_value=SimpleNamespace(st_mode=0o100660,st_uid=0)):
-            self.assertEqual(client.perform('enable','B'),0)
+        with self.assertRaises(client.Refused):
+            client.perform('enable','B')
         self.accounts.assert_not_called()
         self.assertEqual(self.generated,[])
-        self.assertEqual(self.active,{client.MANAGER})
+        self.assertEqual(self.active,set())
         self.assertEqual((self.units/client.MANAGER).read_text(),'existing')
+        self.assertFalse((self.root/'admin.pub').exists())
+
+    def test_legacy_request_no_automatic_upgrade(self):
+        self.waiting()
+        pending = self.root/'pending'
+        old = json.loads(pending.read_bytes())
+        del old['consent']
+        pending.write_text(json.dumps(old))
+        self.post.reset_mock()
+        self.post.return_value = (200, self.config)
+        with self.assertRaises(client.Refused) as exc:
+            client.perform('poll', None)
+        self.assertEqual(exc.exception.reason,'consent')
+        self.post.assert_not_called()
+        self.assertFalse((self.root/'admin.pub').exists())
+        self.assertEqual(self.active, {client.WAIT})
+
+    def test_approved_key_must_match_local_pin(self):
+        self.waiting()
+        self.post.return_value = (200, dict(self.config, support=key(8)))
+        with self.assertRaises(client.Refused) as exc:
+            client.perform('poll', None)
+        self.assertEqual(exc.exception.reason, 'operator')
+        self.assertFalse((self.root/'admin.pub').exists())
+        self.accounts.assert_not_called()
+
+    def test_first_start_failure_revokes_key(self):
+        self.waiting()
+        self.post.return_value = (200, self.config)
+        with patch.object(client,'start',side_effect=client.Refused('systemd')):
+            with self.assertRaises(client.Refused):
+                client.perform('poll', None)
+        self.assertFalse((self.root/'admin.pub').exists())
+
+    def test_admin_only_separate_loopback_ssh(self):
+        for line in ['ListenAddress 127.0.0.1','AllowUsers root@127.0.0.1','Port 22118',
+                     'PermitRootLogin prohibit-password','PasswordAuthentication no',
+                     'AuthenticationMethods publickey','DisableForwarding yes',
+                     'AuthorizedKeysFile /etc/innotune-support/admin.pub']:
+            self.assertIn(line, client.DAEMON.splitlines())
+        self.assertIn('ConditionPathExists=/etc/innotune-support/admin.pub',client.LOCAL_UNIT)
+        self.assertIn('KillMode=control-group', client.LOCAL_UNIT)
+        self.assertIn('NoNewPrivileges=yes',client.LINK_UNIT)
+        self.assertEqual(client.LINK,'innotune-link')
+
+    def test_upgrade_exact_old_files_only_after_reconnecting(self):
+        self.waiting()
+        self.post.return_value = (200,self.config)
+        daemon = self.root/'sshd.conf'
+        unit = self.units/client.LOCAL
+        daemon.write_bytes(b'old')
+        unit.write_bytes(b'custom')
+        with patch.multiple(client,PREVIOUS_DAEMON=hashlib.sha256(b'old').hexdigest(),
+                            PREVIOUS_UNIT=hashlib.sha256(b'unit').hexdigest()):
+            with self.assertRaises(client.Refused):
+                client.perform('poll',None)
+            self.assertEqual(daemon.read_bytes(),b'old')
+            self.assertFalse((self.root/'admin.pub').exists())
+            unit.write_bytes(b'unit')
+            self.active.add(client.MANAGER)
+            with self.assertRaises(client.Refused):
+                client.perform('poll',None)
+            self.active.remove(client.MANAGER)
+            self.assertEqual(client.perform('poll',None),0)
+            self.assertEqual(daemon.read_text(encoding='utf-8'),client.DAEMON)
+            self.assertEqual(unit.read_text(encoding='utf-8'),client.LOCAL_UNIT)
 
     def test_no_start_for_invalid_action_or_failed_request(self):
         for action,label in [('rename','A'),('enable',''),('enable','<script>'),('shell','A')]:
