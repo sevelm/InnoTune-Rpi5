@@ -65,7 +65,11 @@ class RampTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which('php'), 'requires php-cli')
     def test_http_trigger_stop_and_reset(self):
         api = self.directory / 'voltrigger.php'
-        api.write_text((API / api.name).read_text().replace('/opt/innotune/settings/', str(self.directory) + '/'))
+        settings = self.directory / 'settings'
+        settings.mkdir()
+        api.write_text((API / api.name).read_text()
+                       .replace('/run/innotune-php/', str(self.directory) + '/')
+                       .replace('/opt/innotune/settings/', str(settings) + '/'))
         worker = self.directory / 'voltrigger.sh'
         worker.write_text('#!/bin/bash\n/bin/sleep 3\n')
         worker.chmod(0o755)
@@ -84,6 +88,17 @@ class RampTest(unittest.TestCase):
                 self.assertEqual(state.read_text(), expected + '\n')
             request('reset')
             self.assertEqual(state.read_text(), 'd\n')
+            self.assertEqual(list(settings.iterdir()), [])
+            state.unlink()
+            legacy = settings / state.name
+            legacy.write_text('u\n12345678')
+            request('trigger')
+            self.assertEqual(state.read_text().splitlines()[0], 'd')
+            request('stop')
+            request('trigger')
+            self.assertEqual(state.read_text().splitlines()[0], 'u')
+            request('stop')
+            self.assertEqual(legacy.read_text(), 'u\n12345678')
         finally:
             request('reset')
 

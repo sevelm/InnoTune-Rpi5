@@ -193,6 +193,13 @@ audio_output {{
         self.assertEqual(self.config.read_text().splitlines()[1:3], ['30', '0/40'])
         self.assertEqual(len(self.http.requests), 1)
 
+    def test_individual_levels_and_split_override_all(self):
+        self.result(self.request(vol_back=10, vol_all=0, vol_01=10, vol_05='0/27', vol_10='8/0'))
+        self.assertEqual(self.config.read_text().splitlines(),
+                         ['10', '10', '0', '0', '0', '0/27', '0', '0', '0', '0', '8/0'])
+        self.assertIn('10,10,0,0,0,0/27,0,0,0,0,8/0', (self.root / 'calls').read_text())
+        self.assertEqual((self.root / 'mix').read_text().splitlines()[-1], '217 194')
+
     def test_invalid(self):
         for kw in [dict(vol_all=101), dict(vol_back=-1), dict(vol_02='squeeze', mac_02='bad')]:
             self.result(self.request('reject', **kw), 'Laut' if 'mac_02' not in kw else 'Adresse')

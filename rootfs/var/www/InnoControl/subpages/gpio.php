@@ -10,6 +10,8 @@
                 ng-click="prepareInnoAmps($event)" ng-disabled="ampResetPending">
             InnoAmps Auslieferungszustand
         </button>
+        <a class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect"
+           href="api/fernwartung.php" target="_self">Fernwartung</a>
         <div class="mdl-card__supporting-text" role="status" aria-live="polite" ng-if="ampResetMessage">
             {{ampResetMessage}}
         </div>

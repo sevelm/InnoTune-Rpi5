@@ -914,7 +914,8 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     $scope.stoplinein = function () {
         $scope.sortDevices();
         for (var i = 0; i < $scope.LineInSelection.length; i++) {
-            $http.get('api/helper.php?setlinein&card_out=' + $scope.formatId($scope.LineInSelection[i]));
+            var output = String($scope.LineInSelection[i]).replace(/^([1-9])(?=li$|re$|$)/, '0$1');
+            $http.get('api/helper.php?setlinein&card_out=' + output);
         }
         $interval($scope.getLineInStatus, 200, 2);
     };

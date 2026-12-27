@@ -31,229 +31,125 @@
  *
  ******************************************************************************/
 
-$mt = microtime(true);
-$DEBUG_STRING = "";
-// if param stop is set, stop mpd
-if (isset($_GET["stop"])) {
-    exec("sudo /var/www/sudoscript.sh mpdstop", $output, $return_var);
-    $DEBUG_STRING = $DEBUG_STRING . "INFO: mpd stop<br>";
-}
+const MPD_PRESETS = '/opt/innotune/settings/mpdvolplay.txt';
+const MPD_SUDO = 'sudo -n /var/www/sudoscript.sh ';
 
-// if param repeat is set, set mpd to repeat
-if (isset($_GET["repeat"])) {
-    exec("sudo /var/www/sudoscript.sh mpdrepeat", $output, $return_var);
-    $DEBUG_STRING = $DEBUG_STRING . "INFO: mpd repeat<br>";
-}
-
-// if playlist id is set, set values for playlist
-if (isset($_GET["id"])) {
-    $PLAYLIST_ID = trim($_GET["id"]);
-
-    //if id is numeric and is greater than 0, then continue with writing values
-    if (is_numeric($PLAYLIST_ID)) {
-        $ID = intval($PLAYLIST_ID);
-        if ($ID > 0) {
-            $DEBUG_STRING = $DEBUG_STRING . "INFO: Playlist ID: $ID<br>";
-            //get starting point to write in file
-            $WRITE_NR = ($PLAYLIST_ID * 12) - 11;
-            //read file data in array
-            $array = file("/opt/innotune/settings/mpdvolplay.txt");
-
-            //set playlist title if param is set
-            if (isset($_GET["title"]) && (trim($_GET["title"]) !== '')) {
-                $PLAYL_TITLE = trim($_GET["title"]);
-                //array_splice($array, $WRITE_NR, 1, "$PLAYL_TITLE\n");
-                exec("sed -i '" . "$WRITE_NR" . "s|.*|" . "$PLAYL_TITLE" . "|' /opt/innotune/settings/mpdvolplay.txt");
-                $DEBUG_STRING = $DEBUG_STRING . "INFO: Playlist Titel: $PLAYL_TITLE<br>";
-            } else {
-                $DEBUG_STRING = $DEBUG_STRING . "ERROR: Playlist Titel is nicht gesetzt bzw. leer<br>";
-            }
-
-            //set background volume
-            if (isset($_GET["vb"]) && is_numeric(trim($_GET["vb"]))) {
-                $VOL_SQAIR = intval(trim($_GET["vb"]));
-                if ($VOL_SQAIR >= 0 && $VOL_SQAIR <= 100) {
-                    //array_splice($array, $WRITE_NR + 1, 1, "$VOL_SQAIR\n");
-                    $LINE = $WRITE_NR + 1;
-                    exec("sed -i '" . "$LINE" . "s|.*|" . "$VOL_SQAIR" . "|' /opt/innotune/settings/mpdvolplay.txt");
-                    $DEBUG_STRING = $DEBUG_STRING . "INFO: Hintergrundlautstärke: $VOL_SQAIR%<br>";
-                } else {
-                    $DEBUG_STRING = $DEBUG_STRING . "ERROR: Hintergrundlautstärke nicht im Bereich von 0 bis 100.<br>";
-                }
-            } else {
-                $DEBUG_STRING = $DEBUG_STRING . "WARNUNG: Hintergrundlautstärke nicht gesetzt oder nicht numerisch.<br>";
-            }
-
-            //set zone volume for 1-9
-            for($x = 1; $x < 10; $x++) {
-                if (isset($_GET["lr0$x"])) {
-                    $DEBUG_STRING = $DEBUG_STRING . "INFO: Geteilter Betrieb Zone 0$x<br>";
-
-                    if (isset($_GET["v0$x"]) && is_numeric(trim($_GET["v0$x"]))) {
-                        $VOL = intval(trim($_GET["v0$x"]));
-                        if ($VOL >= 0 && $VOL <= 100) {
-                            $DEBUG_STRING = $DEBUG_STRING . "INFO: Zonenlautstärke 0$x (Links): $VOL%<br>";
-                        } else {
-                            $DEBUG_STRING = $DEBUG_STRING . "ERROR: Zonenlautstärke 0$x (Links) nicht im Bereich von 0 bis 100.<br>";
-                            $data = explode("/", $array[($WRITE_NR + $x)]);
-                            if (is_numeric(trim($data[0]))) {
-                                $VOL = intval(trim($data[0]));
-                            } else {
-                                $VOL = 0;
-                            }
-                        }
-                    } else {
-                        $DEBUG_STRING = $DEBUG_STRING . "WARNUNG: Zonenlautstärke 0$x (Links) nicht gesetzt oder nicht numerisch.<br>";
-                        $data = explode("/", $array[($WRITE_NR + $x)]);
-                        if (is_numeric(trim($data[0]))) {
-                            $VOL = intval(trim($data[0]));
-                        } else {
-                            $VOL = 0;
-                        }
-                    }
-
-
-                    if (isset($_GET["vr0$x"]) && is_numeric(trim($_GET["vr0$x"]))) {
-                        $VOL_R = intval(trim($_GET["vr0$x"]));
-                        if ($VOL_R >= 0 && $VOL_R <= 100) {
-                            $DEBUG_STRING = $DEBUG_STRING . "INFO: Zonenlautstärke 0$x (Rechts): $VOL_R%<br>";
-                        } else {
-                            $DEBUG_STRING = $DEBUG_STRING . "ERROR: Zonenlautstärke 0$x (Rechts) nicht im Bereich von 0 bis 100.<br>";
-                            $data = explode("/", $array[($WRITE_NR + $x)]);
-                            if (is_numeric(trim($data[1]))) {
-                                $VOL_R = intval(trim($data[1]));
-                            } else {
-                                $VOL_R = 0;
-                            }
-                        }
-                    } else {
-                        $DEBUG_STRING = $DEBUG_STRING . "WARNUNG: Zonenlautstärke 0$x (Rechts) nicht gesetzt oder nicht numerisch.<br>";
-                        $data = explode("/", $array[($WRITE_NR + $x)]);
-                        if (is_numeric(trim($data[1]))) {
-                            $VOL_R = intval(trim($data[1]));
-                        } else {
-                            $VOL_R = 0;
-                        }
-                    }
-                    $DEBUG_STRING = $DEBUG_STRING . "INFO: Lautstärke: $VOL/$VOL_R<br>";
-                    //array_splice($array, $WRITE_NR + (1 + $x), 1, "$VOL/$VOL_R\n");
-                    $LINE = $WRITE_NR + (1 + $x);
-                    exec("sed -i '" . "$LINE" . "s|.*|" . "$VOL/$VOL_R" . "|' /opt/innotune/settings/mpdvolplay.txt");
-                } else {
-                    $DEBUG_STRING = $DEBUG_STRING . "INFO: Stereo Betrieb Zone 0$x<br>";
-
-                    if (isset($_GET["v0$x"]) && is_numeric(trim($_GET["v0$x"]))) {
-                        $VOL = intval(trim($_GET["v0$x"]));
-                        if ($VOL >= 0 && $VOL <= 100) {
-                            //array_splice($array, $WRITE_NR + (1 + $x), 1, "$VOL\n");
-                            $LINE = $WRITE_NR + (1 + $x);
-                            exec("sed -i '" . "$LINE" . "s|.*|" . "$VOL" . "|' /opt/innotune/settings/mpdvolplay.txt");
-                            $DEBUG_STRING = $DEBUG_STRING . "INFO: Zonenlautstärke 0$x: $VOL%<br>";
-                        } else {
-                            $DEBUG_STRING = $DEBUG_STRING . "ERROR: Zonenlautstärke 0$x nicht im Bereich von 0 bis 100.<br>";
-                        }
-                    } else {
-                        $DEBUG_STRING = $DEBUG_STRING . "WARNUNG: Zonenlautstärke 0$x nicht gesetzt oder nicht numerisch.<br>";
-                    }
-                }
-            }
-
-            //set zone volume for 10
-            if (isset($_GET["lr10"])) {
-                $DEBUG_STRING = $DEBUG_STRING . "INFO: Geteilter Betrieb Zone 10<br>";
-                if (isset($_GET["v10"]) && is_numeric(trim($_GET["v10"]))) {
-                    $VOL = intval(trim($_GET["v10"]));
-                    if ($VOL >= 0 && $VOL <= 100) {
-                        $DEBUG_STRING = $DEBUG_STRING . "INFO: Zonenlautstärke 10 (Links): $VOL%<br>";
-                    } else {
-                        $DEBUG_STRING = $DEBUG_STRING . "ERROR: Zonenlautstärke 10 (Links) nicht im Bereich von 0 bis 100.<br>";
-                        $data = explode("/", $array[($WRITE_NR + 11)]);
-                        if (is_numeric(trim($data[0]))) {
-                            $VOL = intval(trim($data[0]));
-                        } else {
-                            $VOL = 0;
-                        }
-                    }
-                } else {
-                    $DEBUG_STRING = $DEBUG_STRING . "WARNUNG: Zonenlautstärke 10 (Links) nicht gesetzt oder nicht numerisch.<br>";
-                    $data = explode("/", $array[($WRITE_NR + 11)]);
-                    if (is_numeric(trim($data[0]))) {
-                        $VOL = intval(trim($data[0]));
-                    } else {
-                        $VOL = 0;
-                    }
-                }
-
-                if (isset($_GET["vr10"]) && is_numeric(trim($_GET["vr10"]))) {
-                    $VOL_R = intval(trim($_GET["vr10"]));
-                    if ($VOL_R >= 0 && $VOL_R <= 100) {
-                        $DEBUG_STRING = $DEBUG_STRING . "INFO: Zonenlautstärke 10 (Rechts): $VOL_R%<br>";
-                    } else {
-                        $DEBUG_STRING = $DEBUG_STRING . "ERROR: Zonenlautstärke 10 (Rechts) nicht im Bereich von 0 bis 100.<br>";
-                        $data = explode("/", $array[($WRITE_NR + 11)]);
-                        if (is_numeric(trim($data[1]))) {
-                            $VOL_R = intval(trim($data[1]));
-                        } else {
-                            $VOL_R = 0;
-                        }
-                    }
-                } else {
-                    $DEBUG_STRING = $DEBUG_STRING . "WARNUNG: Zonenlautstärke 10 (Rechts) nicht gesetzt oder nicht numerisch.<br>";
-                    $data = explode("/", $array[($WRITE_NR + (1 + $x))]);
-                    if (is_numeric(trim($data[1]))) {
-                        $VOL_R = intval(trim($data[1]));
-                    } else {
-                        $VOL_R = 0;
-                    }
-                }
-
-                $DEBUG_STRING = $DEBUG_STRING . "INFO: Lautstärke: $VOL/$VOL_R<br>";
-                //array_splice($array, $WRITE_NR + 11, 1, "$VOL/$VOL_R\n");
-                $LINE = $WRITE_NR + 11;
-                exec("sed -i '" . "$LINE" . "s|.*|" . "$VOL/$VOL_R" . "|' /opt/innotune/settings/mpdvolplay.txt");
-            } else {
-                $DEBUG_STRING = $DEBUG_STRING . "INFO: Stereo Betrieb Zone 10<br>";
-                if (isset($_GET["v10"]) && is_numeric(trim($_GET["v10"]))) {
-                    $VOL = intval(trim($_GET["v10"]));
-                    if ($VOL >= 0 && $VOL <= 100) {
-                        //array_splice($array, $WRITE_NR + 11, 1, "$VOL\n");
-
-                        $LINE = $WRITE_NR + 11;
-                        exec("sed -i '" . "$LINE" . "s|.*|" . "$VOL" . "|' /opt/innotune/settings/mpdvolplay.txt");
-                        $DEBUG_STRING = $DEBUG_STRING . "INFO: Zonenlautstärke 10: $VOL%<br>";
-                    } else {
-                        $DEBUG_STRING = $DEBUG_STRING . "ERROR: Zonenlautstärke 10 nicht im Bereich von 0 bis 100.<br>";
-                    }
-                } else {
-                    $DEBUG_STRING = $DEBUG_STRING . "WARNUNG: Zonenlautstärke 10 nicht gesetzt oder nicht numerisch.<br>";
-                }
-            }
-
-            //write to file
-            $string = implode("", $array);
-            //sed -i '15s|.*|20|' /opt/innotune/settings/mpdvolplay.txt
-            //file_put_contents("/opt/innotune/settings/mpdvolplay.txt", $string);
-
-            //if param play is set, play mpd
-            if (isset($_GET["play"])) {
-                exec("sudo /var/www/sudoscript.sh mpdvolplay $PLAYLIST_ID", $output, $return_var);
-                $DEBUG_STRING = $DEBUG_STRING . "INFO: mpd play<br>";
-            }
-
-            //persists file changes to disk
-            exec("sudo sync /opt/innotune/settings/mpdvolplay.txt");
-        } else {
-            $DEBUG_STRING = $DEBUG_STRING . "ERROR: Playlist ID ist kleiner als 1.<br>";
-        }
-    } else {
-        $DEBUG_STRING = $DEBUG_STRING . "ERROR: Playlist ID ist nicht numerisch.<br>";
+function mpdLevel(string $key): ?int {
+    if (!isset($_GET[$key])) return null;
+    $value = $_GET[$key];
+    if (!is_string($value) || !is_numeric($value) || (float)$value < 0 || (float)$value > 100) {
+        throw new InvalidArgumentException("$key muss zwischen 0 und 100 liegen.");
     }
-} else {
-    $DEBUG_STRING = $DEBUG_STRING . "WARNUNG: Playlist ID ist nicht gesetzt.<br>";
+    return (int)$value;
 }
 
-if (isset($_GET["debug"])) {
-    $mt = microtime(true) - $mt;
-    echo $DEBUG_STRING . "<br><br> Excecution Time: " . $mt . " s";
+// Write through the existing file descriptor. The settings directory is sticky
+// and www-data can write the preset file but cannot replace its root-owned inode.
+function writePresets($fp, string $text): bool {
+    if (!rewind($fp) || fwrite($fp, $text) !== strlen($text) || !fflush($fp)) return false;
+    if (!ftruncate($fp, strlen($text)) || !fsync($fp)) return false;
+    return rewind($fp) && stream_get_contents($fp) === $text;
 }
-?>
+
+function mpdPreset(int $id): array {
+    if (is_link(MPD_PRESETS) || !is_file(MPD_PRESETS)) {
+        throw new RuntimeException('Playlistdatei nicht verfügbar.');
+    }
+    $fp = @fopen(MPD_PRESETS, 'r+b');
+    if (!$fp) throw new RuntimeException('Playlistdatei kann nicht geöffnet werden.');
+    try {
+        if (!flock($fp, LOCK_EX)) throw new RuntimeException('Playlistdatei kann nicht gesperrt werden.');
+        $original = stream_get_contents($fp);
+        if ($original === false) throw new RuntimeException('Playlistdatei kann nicht gelesen werden.');
+        $lines = explode("\n", $original);
+        $base = 12 * ($id - 1);
+        $count = count($lines) - (end($lines) === '' ? 1 : 0);
+        if ($base + 12 > $count) throw new InvalidArgumentException('Playlist-ID nicht eingerichtet.');
+
+        $updates = [];
+        if (isset($_GET['title'])) {
+            $title = $_GET['title'];
+            if (!is_string($title) || strpbrk($title, "\r\n\0") !== false || strlen($title) > 1021) {
+                throw new InvalidArgumentException('Ungültiger Playlisttitel.');
+            }
+            if (trim($title) !== '') $updates[$base] = trim($title);
+        }
+        $info = ["Playlist-ID $id"];
+        $background = mpdLevel('vb');
+        if ($background !== null) {
+            $updates[$base + 1] = (string)$background;
+            $info[] = "Hintergrundlautstärke $background%";
+        }
+        for ($amp = 1; $amp <= 10; $amp++) {
+            $zone = sprintf('%02d', $amp);
+            $index = $base + 1 + $amp;
+            $left = mpdLevel("v$zone");
+            if (isset($_GET["lr$zone"])) {
+                $right = mpdLevel("vr$zone");
+                if ($left === null && $right === null) continue;
+                $old = explode('/', trim($lines[$index]), 2);
+                // A single stored number applies equally to both channels.
+                $left ??= (int)$old[0];
+                $right ??= (int)($old[1] ?? $old[0]);
+                $updates[$index] = "$left/$right";
+            } elseif ($left !== null) {
+                $updates[$index] = (string)$left;
+            } else {
+                continue;
+            }
+            $info[] = "Zone $zone " . $updates[$index] . '%';
+        }
+        foreach ($updates as $index => $value) {
+            $lines[$index] = $value . (str_ends_with($lines[$index], "\r") ? "\r" : '');
+        }
+        $changed = implode("\n", $lines);
+        if ($changed !== $original && !writePresets($fp, $changed)) {
+            if (!writePresets($fp, $original)) error_log('mpdvol: Wiederherstellung der Playlistdatei fehlgeschlagen');
+            throw new RuntimeException('Playlist konnte nicht gespeichert werden. Wiedergabe abgebrochen.');
+        }
+        return $info;
+    } finally {
+        fclose($fp); // Never hold the settings lock during playback.
+    }
+}
+
+function mpdCommand(string $action): void {
+    exec(MPD_SUDO . $action, $output, $code);
+    if ($code !== 0) throw new RuntimeException('Zentralplayer-Befehl fehlgeschlagen.');
+}
+
+header('Cache-Control: no-store');
+header('Content-Type: text/plain; charset=utf-8');
+$start = microtime(true);
+$info = [];
+try {
+    if (isset($_GET['stop'])) {
+        mpdCommand('mpdstop');
+        $info[] = 'mpd stop';
+    }
+    if (isset($_GET['repeat'])) {
+        mpdCommand('mpdrepeat');
+        $info[] = 'mpd repeat';
+    }
+    if (isset($_GET['id'])) {
+        $raw = $_GET['id'];
+        if (!is_string($raw) || !ctype_digit(trim($raw)) || (int)$raw < 1 || (int)$raw > 1000) {
+            throw new InvalidArgumentException('Ungültige Playlist-ID.');
+        }
+        $id = (int)$raw;
+        $info = array_merge($info, mpdPreset($id));
+        if (isset($_GET['play'])) {
+            mpdCommand('mpdvolplay ' . $id);
+            $info[] = 'mpd play';
+        }
+    }
+    if (isset($_GET['debug'])) {
+        echo implode("\n", $info) . "\n" . round(microtime(true) - $start, 3) . " s\n";
+    }
+} catch (InvalidArgumentException $e) {
+    http_response_code(400);
+    echo $e->getMessage();
+} catch (RuntimeException $e) {
+    http_response_code(503);
+    echo $e->getMessage();
+}

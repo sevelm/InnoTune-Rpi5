@@ -35,7 +35,10 @@ if (!is_string($mode) || !in_array($mode, ['trigger', 'stop', 'reset'], true) ||
 }
 
 $player = str_replace(str_split('\\/:*?"<>|[]() \''), '_', $name);
-$path = '/opt/innotune/settings/voltriggerstate_' . $player . '.txt';
+// Keep button events off the SD card. A delayed trigger response can delay
+// the corresponding stop request while the volume is still changing.
+$stateName = 'voltriggerstate_' . $player . '.txt';
+$path = '/run/innotune-php/' . $stateName;
 $file = fopen($path, 'c+e');
 if (!$file || !flock($file, LOCK_EX)) {
     http_response_code(500);
@@ -43,6 +46,13 @@ if (!$file || !flock($file, LOCK_EX)) {
 }
 
 $previous = fgets($file);
+if ($previous === false && $mode !== 'reset') {
+    // Seed only the direction, never a PID left behind on a previous boot.
+    $saved = @file_get_contents('/opt/innotune/settings/' . $stateName, false, null, 0, 2);
+    if ($saved === "u\n" || $saved === "d\n") {
+        $previous = $saved;
+    }
+}
 $direction = trim((string)$previous);
 $oldPid = trim((string)fgets($file));
 $script = __DIR__ . '/voltrigger.sh';

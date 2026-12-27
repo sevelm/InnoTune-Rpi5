@@ -25,7 +25,7 @@ class Levels(unittest.TestCase):
         for script in ('show_vol_equal.sh', 'set_vol.sh'):
             text = (WWW / script).read_text().replace('/var/www/', './')
             text = text.replace('/opt/innotune/settings', '.').replace('/run/innotune-volume.lock', 'lock')
-            self.executable(script, text)
+            self.executable(script, text.replace('/proc/asound/', './mock-asound/'))
         self.executable('amixer', """#!/bin/bash
 if [[ $1 == -q ]]; then shift; fi
 [[ $1 == -c && $2 == "${CARD:-sndc08}" ]] || exit 1
@@ -95,6 +95,21 @@ rmdir saving
         with self.assertRaises(subprocess.CalledProcessError):
             self.cmd('set_vol.sh', 'mpd', '30', FAIL='mpd_08')
         self.assertEqual(self.log.read_text(), '')
+        self.assertFalse(self.status.exists())
+
+    def test_split_only_requested_side_even_with_old_stereo_controls(self):
+        self.mode.write_text('2\n')
+        self.controls('li')
+        self.controls('re')
+        self.cmd('set_vol.sh', 'LineInli', '0')
+        self.cmd('set_vol.sh', 'LineInre', '33')
+        for side, expected in [('', '70'), ('li', '0'), ('re', '33')]:
+            self.assertEqual((self.root / f'controls/LineIn{side}_08').read_text().strip(), expected)
+
+    def test_unplugged_named_card_cannot_redirect_to_numeric_card(self):
+        (self.root / 'mock-asound/sndc03').mkdir(parents=True)
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.cmd('set_vol.sh', 'LineIn', '55', CARD='8')
         self.assertFalse(self.status.exists())
 
     def test_parallel_saves_are_serialized(self):

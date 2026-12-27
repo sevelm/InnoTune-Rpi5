@@ -314,9 +314,19 @@ if ($pos1 == 1) {
                 <td><?php echo $_SERVER['SERVER_ADDR'] ?>/api/helper.php?setlinein&card_out=01</td>
             </tr>
             <tr>
-                <td><b>Lautstärke von Line-In Zone01:</b></td>
+                <td><b>Line-In 01 auf 10 % einstellen</b></td>
                 <td></td>
-                <td><?php echo $_SERVER['SERVER_ADDR'] ?>/api/helper.php?setlinein&card_out=01&volume=V</td>
+                <td><?php echo $_SERVER['SERVER_ADDR'] ?>/api/helper.php?setlinein&amp;card_out=01&amp;volume=10</td>
+            </tr>
+            <tr>
+                <td><b>Eingang 01 auf Ausgang 02 mit 10 % starten</b></td>
+                <td></td>
+                <td><?php echo $_SERVER['SERVER_ADDR'] ?>/api/helper.php?setlinein&amp;card_in=01&amp;card_out=02&amp;volume=10</td>
+            </tr>
+            <tr>
+                <td><b>Nur links am geteilten Ausgang 02 ändern (0–100 %)</b></td>
+                <td></td>
+                <td><?php echo $_SERVER['SERVER_ADDR'] ?>/api/helper.php?setlinein&amp;card_out=02li&amp;volume=10</td>
             </tr>
             <tr>
                 <td><b>Wiedergabe von Line-In Zone01 auf Zone2 Links:</b></td>
@@ -355,7 +365,7 @@ if ($pos1 == 1) {
             <tr>
                 <td><b>Lautstärke von Line-In Zone01:</b></td>
                 <td></td>
-                <td><?php echo $_SERVER['SERVER_ADDR'] ?>/phpcontrol/linein.php?card_out=01&volume=V</td>
+                <td><?php echo $_SERVER['SERVER_ADDR'] ?>/phpcontrol/linein.php?card_out=01&amp;volume=10</td>
             </tr>
         </table>
     </div>

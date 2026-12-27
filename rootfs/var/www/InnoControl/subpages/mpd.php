@@ -164,7 +164,7 @@
             <tr>
                 <td><b>play</b></td>
                 <td></td>
-                <td>Abspielen einer Playlist</td>
+                <td>Startet die Playlist mit den gespeicherten Werten. Änderungen im selben Aufruf gelten bereits für diesen Start.</td>
             </tr>
             <tr>
                 <td><b>stop</b></td>
@@ -194,7 +194,7 @@
             <tr>
                 <td><b>vx</b></td>
                 <td></td>
-                <td>Lautstärke Zone x (x = 01-10) bei Angabe von Parameter lrx ist Lautstärke für linken Kanal von Zone x</td>
+                <td>Speichert 0–100 % für Zone 01 bis 10. Mit lr wird die linke Seite eingestellt. Der Wert gilt ab dem nächsten Start der Playlist.</td>
             </tr>
             <tr>
                 <td><b>lrx</b></td>

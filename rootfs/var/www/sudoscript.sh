@@ -35,11 +35,12 @@
 ################################################################################
 
 case "$1" in
+     fernwartung) exec /usr/bin/python3 -I -B /usr/local/lib/innotune/remote_support.py "${2-}";;
      store_settings) exec /usr/bin/python3 -I /var/www/innotune_backup.py export;;
      restore_settings) exec /usr/bin/python3 -I /var/www/innotune_backup.py restore "${@:2}";;
      updaterunning) casound=$(ps ax | grep "create_asound.sh" | grep -v grep | wc -l)
                     echo "$casound";;
-     set_linein) /var/www/set_linein.sh "$2" "$3" "$4" "$5";;
+     set_linein) exec /var/www/set_linein.sh "$2" "$3" "$4" "$5";;
      setplayer) /etc/init.d/setplayer restart;;
      shnet) exec /var/www/show_network.sh "$2";;
      setwlan) /var/www/setwlan.sh "$2" "$3" "$4";;
@@ -58,10 +59,10 @@ case "$1" in
      reset_eq) exec /usr/bin/python3 -I /usr/local/lib/innotune/equalizer.py reset "${2-}";;
      set_eq) /var/www/set_eq_settings.sh "$2" "$3" "$4";;
      mpdvolplay) killall mpdvolplay
-                 /var/www/src/mpdvolplay "$2";;
-     mpdstop) mpc stop
-              mpc repeat off;;
-     mpdrepeat) mpc repeat on;;
+                 exec /var/www/src/mpdvolplay "$2";;
+     mpdstop) mpc stop || exit 1
+               exec mpc repeat off;;
+     mpdrepeat) exec mpc repeat on;;
      reboot) reboot;;
      stop_lms) touch /run/innotune-lms-stopped || exit 1
                update-rc.d logitechmediaserver remove

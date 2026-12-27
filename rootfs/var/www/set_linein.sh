@@ -43,114 +43,79 @@ if [[ ${INNOTUNE_LINEIN_LOCK:-} != 1 ]]; then
 fi
 unset INNOTUNE_LINEIN_LOCK
 
-# parameters
-# number of soundcard for output
 card_out=$1
-# number of soundcard for input
 card_in=$2
-# playback mode
-zone2=$3
-# card mode
 modus=$4
-
-datetime=$(date '+%d-%m-%Y %H:%M:%S')
-echo "$datetime out: $card_out in: $card_in playback: $zone2 mode: $modus" >> /var/www/checkprocesses.log
-
-# if card out is splitted, filter card number and mode
-if [[ $card_out == *"li"* || $card_out == *"re"* ]]; then
-	echo "It's there!"
-	modus=${card_out:2};
-	card_out=${card_out:0:2};
+if [[ $card_out =~ ^(0[1-9]|10)(li|re)$ ]]; then
+    modus=${BASH_REMATCH[2]}
+    card_out=${BASH_REMATCH[1]}
 fi
-
-
-[[ $card_out =~ ^(0[1-9]|10)$ && $modus =~ ^(li|re)?$ ]] || exit 2
+[[ $card_out =~ ^(0[1-9]|10)$ && $modus =~ ^(li|re)?$ && $card_in =~ ^(0[1-9]|10)?$ ]] || exit 2
+status=/opt/innotune/settings/status_line-in
+mode=$(head -n1 "/opt/innotune/settings/settings_player/dev$card_out.txt") || exit 1
 if [[ $5 == watchdog ]]; then
     # Ignore a stale restart request if somebody changed or stopped Line-In.
-    mapfile -t current < "/opt/innotune/settings/status_line-in/line-in$modus$card_out.txt" || exit 1
-    [[ ${current[0]} == "$6" && ${current[1]} == "$7" && ${current[2]} == "$card_in" ]] || exit 0
-    [[ $card_in =~ ^(0[1-9]|10)$ ]] || exit 2
-    [[ $(head -n1 "/opt/innotune/settings/settings_player/dev$card_out.txt") == "$zone2" ]] || exit 0
+    mapfile -t current < "$status/line-in$modus$card_out.txt" || exit 1
+    [[ ${current[0]} == "$6" && ${current[1]} == "$7" && ${current[2]} == "$card_in" && $mode == "$3" ]] || exit 0
 fi
+if [[ -n $card_in ]]; then
+    [[ -d /proc/asound/sndc$card_out && -d /proc/asound/sndc$card_in && $mode == "$3" ]] || exit 1
+    [[ $mode == 2 || ( $mode == 1 && -z $modus ) ]] || exit 2
+fi
+routes=("$modus")
+if [[ $mode == 2 && -z $modus ]]; then routes=(li re); fi
 
-# retrieve process ids of possible running line-in processes
-USB_DEV=$(cat /opt/innotune/settings/settings_player/dev$card_out.txt | head -n1  | tail -n1)
-
-if [ $USB_DEV == 1 ]; then
-    PID1=$(cat /opt/innotune/settings/status_line-in/line-in$card_out.txt | head -n1 | tail -n1)
-    PID2=$(cat /opt/innotune/settings/status_line-in/line-in$card_out.txt | head -n2 | tail -n1)
-elif [ $USB_DEV == 2 ]; then
-    if [ "$modus" = "li" ]; then
-        PID1=$(cat /opt/innotune/settings/status_line-in/line-inli$card_out.txt | head -n1 | tail -n1)
-        PID2=$(cat /opt/innotune/settings/status_line-in/line-inli$card_out.txt | head -n2 | tail -n1)
-    elif [ "$modus" = "re" ]; then
-        PID1=$(cat /opt/innotune/settings/status_line-in/line-inre$card_out.txt | head -n1 | tail -n1)
-        PID2=$(cat /opt/innotune/settings/status_line-in/line-inre$card_out.txt | head -n2 | tail -n1)
-    else
-        PID1=$(cat /opt/innotune/settings/status_line-in/line-in$card_out.txt | head -n1 | tail -n1)
-        PID2=$(cat /opt/innotune/settings/status_line-in/line-in$card_out.txt | head -n2 | tail -n1)
+# Older paired starts kept both PIDs in one file. Split that record under
+# the existing lock so that changing a single side keeps the other playing.
+pair="$status/line-in$card_out.txt"
+if [[ $mode == 2 && -s $pair ]]; then
+    mapfile -t old < "$pair"
+    if [[ ${old[0]} =~ ^[1-9][0-9]+$ && ${old[1]} =~ ^[1-9][0-9]+$ ]]; then
+        printf '%s\n0\n%s\n' "${old[0]}" "${old[2]}" > "$status/line-inli$card_out.txt" || exit 1
+        printf '%s\n0\n%s\n' "${old[1]}" "${old[2]}" > "$status/line-inre$card_out.txt" || exit 1
+        printf '0\n0\n\n' > "$pair" || exit 1
     fi
 fi
-
-# stop line-in if active
-if [ "$PID1" != "0" ] || [ "$PID2" != "0" ]; then
-    # Stale and zero PIDs must never stop an unrelated process or process group.
-    for pid in "$PID1" "$PID2"; do
-        [[ $pid =~ ^[1-9][0-9]+$ && $pid != 1 && $(readlink "/proc/$pid/exe") == /usr/bin/aplay ]] || continue
-        mapfile -d '' -t args < "/proc/$pid/cmdline" || continue
-        [[ ${args[3]} == -D ]] || continue
-        if [[ ${args[4]} == "LineIn$modus$card_out" ]] ||
-           [[ -z $modus && $USB_DEV == 2 && ${args[4]} =~ ^LineIn(li|re)$card_out$ ]]; then
-            kill -TERM -- "$pid" 2>/dev/null || true
+stop_route() {
+    local file="$status/line-in$1$card_out.txt" pid
+    local -a args
+    if [[ -s $file ]]; then
+        read -r pid < "$file"
+        if [[ $pid =~ ^[1-9][0-9]+$ && $pid != 1 && $(readlink "/proc/$pid/exe") == /usr/bin/aplay ]]; then
+            mapfile -d '' -t args < "/proc/$pid/cmdline" || return 1
+            if [[ ${args[3]} == -D && ${args[4]} == "LineIn$1$card_out" ]]; then
+                kill -TERM -- "$pid" 2>/dev/null || true
+            fi
         fi
-    done
-    echo -e "0\n""0\n" > /opt/innotune/settings/status_line-in/line-in$modus$card_out.txt
-
-    if [ "$modus" = "li" ]; then
-        amixer -c sndc$card_out set MuteIfLineInli_$card_out 100%
-    elif [ "$modus" = "re" ]; then
-        amixer -c sndc$card_out set MuteIfLineInre_$card_out 100%
-    else
-        amixer -c sndc$card_out set MuteIfLineIn_$card_out 100%
-        amixer -c sndc$card_out set MuteIfLineInli_$card_out 100%
-        amixer -c sndc$card_out set MuteIfLineInre_$card_out 100%
     fi
-fi
-
-
-# play line-in
-if [[ $card_in ]]; then
-    if [ "$zone2" == "2" ]; then
-        modus=$4;
-        if [ "$modus" = "li" ]; then
-            amixer -c sndc$card_out set MuteIfLineInli_$card_out 1%
-            newPID1=$(arecord -f S16_LE -c2 -r44100 -d 0 -D plug:dsnoop$card_in | aplay -B 1 -D LineInli$card_out > /dev/null 2>&1 & echo $!)
-			echo "$datetime startet dsnoop$card_in - LineInli$card_out" >> /var/www/checkprocesses.log
-            echo -e "$newPID1\n""$newPID2\n""$card_in\n" > /opt/innotune/settings/status_line-in/line-inli$card_out.txt
-        elif [ "$modus" == "re" ]; then
-            amixer -c sndc$card_out set MuteIfLineInre_$card_out 1%
-            newPID1=$(arecord -f S16_LE -c2 -r44100 -d 0 -D plug:dsnoop$card_in | aplay -B 1 -D LineInre$card_out > /dev/null 2>&1 & echo $!)
-			echo "$datetime startet dsnoop$card_in - LineInre$card_out" >> /var/www/checkprocesses.log
-            echo -e "$newPID1\n""$newPID2\n""$card_in\n" > /opt/innotune/settings/status_line-in/line-inre$card_out.txt
-        else
-            amixer -c sndc$card_out set MuteIfLineInli_$card_out 1%
-            amixer -c sndc$card_out set MuteIfLineInre_$card_out 1%
-
-            newPID1=$(arecord -f S16_LE -c2 -r44100 -d 0 -D plug:dsnoop$card_in | aplay -B 1 -D LineInli$card_out > /dev/null 2>&1 & echo $!)
-            newPID2=$(arecord -f S16_LE -c2 -r44100 -d 0 -D plug:dsnoop$card_in | aplay -B 1 -D LineInre$card_out > /dev/null 2>&1 & echo $!)
-			echo "$datetime startet dsnoop$card_in - LineInli$card_out" >> /var/www/checkprocesses.log
-			echo "$datetime startet dsnoop$card_in - LineInre$card_out" >> /var/www/checkprocesses.log
-            echo -e "$newPID1\n""$newPID2\n""$card_in\n" > /opt/innotune/settings/status_line-in/line-in$card_out.txt
-        fi
-    else
-        amixer -c sndc$card_out set MuteIfLineIn_$card_out 1%
-        amixer -c sndc$card_out set MuteIfLineInli_$card_out 1%
-        amixer -c sndc$card_out set MuteIfLineInre_$card_out 1%
-
-        newPID1=$(arecord -f S16_LE -c2 -r44100 -d 0 -D plug:dsnoop$card_in | aplay -B 1 -D LineIn$card_out  > /dev/null 2>&1 & echo $!)
-		echo "$datetime startet dsnoop$card_in - LineIn$card_out" >> /var/www/checkprocesses.log
-        echo -e "$newPID1\n""$newPID2\n""$card_in\n" > /opt/innotune/settings/status_line-in/line-in$card_out.txt
+    printf '0\n0\n\n' > "$file" || return 1
+    if [[ -d /proc/asound/sndc$card_out ]]; then
+        amixer -q -c "sndc$card_out" set "MuteIfLineIn${1}_$card_out" 100%
     fi
-fi
+}
+for side in "${routes[@]}"; do stop_route "$side" || exit 1; done
+[[ -n $card_in ]] || exit 0
 
-exit 0
+start_route() {
+    local side=$1 pid
+    amixer -q -c "sndc$card_out" set "MuteIfLineIn${side}_$card_out" 1% || return 1
+    # Detach all streams from PHP. Otherwise a long playback can keep the
+    # HTTP response open. Retain the WAV header and the watchdog's -D device.
+    arecord -f S16_LE -c2 -r44100 -d 0 -D "plug:dsnoop$card_in" </dev/null 2>/dev/null |
+        aplay -B 1 -D "LineIn$side$card_out" >/dev/null 2>&1 &
+    pid=$!
+    printf '%s\n0\n%s\n' "$pid" "$card_in" > "$status/line-in$side$card_out.txt" || {
+        kill -TERM "$pid" 2>/dev/null
+        return 1
+    }
+    started+=("$pid")
+}
+started=()
+rc=0
+for side in "${routes[@]}"; do start_route "$side" || rc=1; done
+sleep 0.1
+for pid in "${started[@]}"; do kill -0 "$pid" 2>/dev/null || rc=1; done
+if ((rc)); then
+    for side in "${routes[@]}"; do stop_route "$side"; done
+fi
+exit "$rc"

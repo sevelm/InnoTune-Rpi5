@@ -10,6 +10,16 @@ Dieses Repository enthält die InnoTune-Software für den Raspberry Pi 5 und ist
 
 Der Update-Knopf vergleicht die Version in `version.txt` und übernimmt nur Änderungen an freigegebenen Programmdateien seit dem gespeicherten Git-Stand. Er installiert keine Systempakete und richtet keine Dienste ein. Änderungen etwa an `/etc/` stoppen das Update vor der ersten Änderung an den Programmdateien. Auch abweichende lokale Inhalte einer zu aktualisierenden Datei führen zum Abbruch.
 
+## Fernwartung
+
+Nach dem Update unter **Handbetrieb → System → Fernwartung** als Administrator die Gerätekennung wählen, dem Zugriff zustimmen und **Verbinden** drücken. Jeder InnoTune-Server mit diesem Pi-5-Update kann eine Anfrage stellen. Eine Voranmeldung ist nicht erforderlich. Beim ersten Mal dem Support die Kennung und die angezeigte Prüfnummer mitteilen. Der Support gleicht beide Angaben in der InnoTune-Übersicht ab und bestätigt die Anfrage. Die Seite kann geschlossen werden. **Anfrage zurückziehen** beendet das Warten.
+
+Die Einrichtung verwendet die vorhandenen Programme Python 3, OpenSSH und systemd. Der Pi erzeugt seine Schlüssel lokal. Die getrennten SSH-Dienste werden erst nach Bestätigung eingerichtet. Bereits eingerichtete Geräte verwenden ihre eigenen Schlüssel weiter. Das Supportkonto hat keine Administratorrechte. Der Zugriff bleibt bis zum Widerruf freigegeben, auch nach einem Neustart. **Trennen** beendet die Sitzungen und schaltet den automatischen Verbindungsaufbau aus. Die einmalige Zuordnung bleibt für eine erneute Freigabe erhalten.
+
+Bei einem Fehler zeigt **Hinweis zur Fernwartung** den betroffenen Schritt und eine Empfehlung. Über **Diagnose kopieren** lassen sich Fehlercode, Status, Zeit und Version an den Support weitergeben. Es werden keine vollständigen Protokolle oder Zugangsdaten ausgegeben.
+
+Ein Update allein aktiviert die Fernwartung nicht. Keine SD-Karte mit eingerichteter Fernwartung oder privaten Geräteschlüsseln als Auslieferungsimage verwenden.
+
 ## Audio und Loxone
 
 Bei Aufrufen von `/api/mpdvol.php` werden die angegebenen Zonenlautstärken vor dem Start der ausgewählten Playlist gespeichert. `id=2&v01=10&play=1` startet beispielsweise Playlist 2 mit 10 Prozent für InnoAmp 01. Nicht übergebene Lautstärken bleiben erhalten. Für getrennte Ausgänge kann der Aufruf zum Beispiel `lr05=1&v05=10&vr05=20` enthalten.

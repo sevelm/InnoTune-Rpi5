@@ -7,8 +7,9 @@ const controller = fs.readFileSync(path.join(__dirname, '../rootfs/var/www/InnoC
 
 function openPage(route) {
     const scope = {};
-    const reads = [];
+    const reads = [], commands = [];
     const http = {get(url) {
+        if (url.includes('?setlinein&')) commands.push(url.split('?')[1]);
         return {success(done) {
             if (url.endsWith('?activedevices')) done('1;1;0;1');
             if (url.endsWith('?mappeddevices')) done('1;1;1;1');
@@ -27,8 +28,16 @@ function openPage(route) {
         if (name === 'InnoController') init(scope, http, {}, {}, () => {}, {path: () => route});
     }};
     vm.runInNewContext(controller, {app, setTimeout() {}});
-    return {scope, reads};
+    return {scope, reads, commands};
 }
+
+test('Line-In stops the selected output including both sides of amplifier ten', () => {
+    const {scope, commands} = openPage('/linein');
+    scope.LineInSelection = [1, '4li', '4re', 10, '10li', '10re'];
+    scope.stoplinein();
+    assert.deepEqual(commands, ['01', '04li', '04re', '10', '10li', '10re']
+        .map(out => 'setlinein&card_out=' + out));
+});
 
 test('opening devices or selecting a device for configuration skips source levels', () => {
     const {scope, reads} = openPage('/devices');

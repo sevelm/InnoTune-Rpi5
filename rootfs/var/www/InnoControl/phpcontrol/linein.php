@@ -1,31 +1,52 @@
 <?php
+// Shared by /api/helper.php?setlinein and both legacy phpcontrol paths.
+header('Cache-Control: no-store');
+header('Content-Type: text/plain; charset=utf-8');
 
-$CARD_OUT = ($_GET["card_out"]);
-$CARD_IN = ($_GET["card_in"]);
-$VOL = ($_GET["volume"]);
+function lineInFail(int $code, string $reason): void {
+    http_response_code($code);
+    exit($reason);
+}
 
-// Settings USB-Ger�t einlesen
-$datei = "/opt/innotune/settings/settings_player/dev$CARD_OUT.txt"; // Name der Datei
-$array_usb_mode = file($datei); // Datei in ein Array einlesen
-// Zeile 1   >> Modus (0=AUS;1=NORMAL;2=GETEILT)          $array_usb_mode[0]
-// Zeile 2   >> Bezeichnung Zone (Normal)                 $array_usb_mode[1]
-// Zeile 3   >> Bezeichnung Zone (Geteilt-links)          $array_usb_mode[2]
-// Zeile 4   >> Bezeichnung Zone (Geteilt-Rechts)         $array_usb_mode[3]
-// Zeile 5   >> MAC-Squeezelite (Normal)                  $array_usb_mode[4]
-// Zeile 6   >> MAC-Squeezelite (Geteilt-links)           $array_usb_mode[5]
-// Zeile 7   >> MAC-Squeezelite (Geteilt-Rechts)          $array_usb_mode[6]
-// Zeile 8   >> Checkbox (Sh)Airplay (Normal)             $array_usb_mode[7]
-// Zeile 9   >> Checkbox (Sh)Airplay (Geteilt-links)      $array_usb_mode[8]
-// Zeile 10  >> Checkbox (Sh)Airplay (Geteilt-Rechts)     $array_usb_mode[9]
+function lineInCommand(string $action): void {
+    exec('sudo -n /var/www/sudoscript.sh ' . $action, $output, $result);
+    if ($result !== 0) lineInFail(503, 'Line-In-Befehl fehlgeschlagen.');
+}
 
-  if ($CARD_OUT != "" && $CARD_IN != "" && $VOL  == "") {
-        exec("sudo /var/www/sudoscript.sh set_linein $CARD_OUT $CARD_IN $array_usb_mode[0]",$output,$return_var);
-     } elseif ($CARD_OUT != "" && $VOL  == "") {
-        exec("sudo /var/www/sudoscript.sh set_linein $CARD_OUT",$output,$return_var);
-     }
-
-  if ($VOL  != "" && $CARD_OUT != "" && $CARD_IN == "") {
-        exec("sudo /var/www/sudoscript.sh set_vol $CARD_OUT LineIn $VOL",$output,$return_var);
-     }
-
-?>
+foreach (['card_out', 'card_in', 'mode', 'volume'] as $key) {
+    if (isset($_GET[$key]) && !is_string($_GET[$key])) lineInFail(400, 'Ungültiger Parameter.');
+}
+$in = $_GET['card_in'] ?? '';
+$volume = $_GET['volume'] ?? '';
+if (!preg_match('/\A(0?[1-9]|10)(li|re)?\z/', $_GET['card_out'] ?? '', $parts) ||
+    ($in !== '' && !preg_match('/\A(?:0?[1-9]|10)\z/', $in))) {
+    lineInFail(400, 'Ungültige Kartennummer.');
+}
+$out = sprintf('%02d', $parts[1]);
+$side = $_GET['mode'] ?? '';
+if ($side === '') $side = $parts[2] ?? '';
+if (!in_array($side, ['', 'li', 're'], true) || (isset($parts[2]) && $side !== $parts[2])) {
+    lineInFail(400, 'Ungültiger Kanal.');
+}
+if ($volume !== '' && (!preg_match('/\A[0-9]{1,3}(?:\.[0-9]+)?\z/', $volume) || $volume > 100)) {
+    lineInFail(400, 'Lautstärke muss zwischen 0 und 100 liegen.');
+}
+if ($volume === '' && isset($_GET['volume'])) lineInFail(400, 'Lautstärke fehlt.');
+if ($in === '' && $volume === '') {
+    // Must still be able to stop a disconnected card.
+    lineInCommand("set_linein $out$side");
+    return;
+}
+$cfg = @file("/opt/innotune/settings/settings_player/dev$out.txt");
+$mode = trim($cfg[0] ?? '');
+if (!in_array($mode, ['1', '2'], true) || !is_dir("/proc/asound/sndc$out")) {
+    lineInFail(503, 'Ausgang nicht verfügbar.');
+}
+if ($side !== '' && $mode !== '2') lineInFail(400, 'Ausgang ist nicht geteilt.');
+if ($in !== '') {
+    $in = sprintf('%02d', $in);
+    if (!is_dir("/proc/asound/sndc$in")) lineInFail(503, 'Eingang nicht verfügbar.');
+}
+// A combined request sets the level first. Zero is a valid volume.
+if ($volume !== '') lineInCommand("set_vol $out LineIn$side $volume");
+if ($in !== '') lineInCommand("set_linein $out $in $mode $side");

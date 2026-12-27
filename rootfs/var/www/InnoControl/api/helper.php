@@ -25,6 +25,12 @@
  *
  ******************************************************************************/
 
+// The web interface and legacy Loxone outputs use the same Line-In commands.
+if (isset($_GET['setlinein'])) {
+    require __DIR__ . '/../phpcontrol/linein.php';
+    exit;
+}
+
 // is lms set to auto-start
 if (isset($_GET['lms'])) {
     $datei = "/opt/innotune/settings/logitechmediaserver.txt"; // Name der Datei
@@ -415,31 +421,6 @@ if (isset($_GET['lineinstatus'])) {
     }
 
 
-}
-
-//sets the line-in
-if (isset($_GET['setlinein'])) {
-    $CARD_OUT = ($_GET["card_out"]);
-    $CARD_IN = ($_GET["card_in"]);
-    $VOL = ($_GET["volume"]);
-    $MODE = ($_GET["mode"]);
-
-    // Settings USB-Gerät einlesen
-    $datei = "/opt/innotune/settings/settings_player/dev$CARD_OUT.txt"; // Name der Datei
-    $array_usb_mode = file($datei); // Datei in ein Array einlesen
-
-    if ($CARD_OUT != "" && $CARD_IN != "" && $VOL == "") {    //Abspielen
-        $BETRIEB = trim((string)$array_usb_mode[0]);
-        exec("sudo /var/www/sudoscript.sh set_linein $CARD_OUT $CARD_IN $BETRIEB $MODE");
-
-    } elseif ($CARD_OUT != "" && $VOL == "") { // Stoppen
-        exec("sudo /var/www/sudoscript.sh set_linein $CARD_OUT", $output, $return_var);
-    }
-
-    //Lautstärke anpassen
-    if ($VOL != "" && $CARD_OUT != "" && $CARD_IN == "") {
-        exec("sudo /var/www/sudoscript.sh set_vol $CARD_OUT LineIn $VOL", $output, $return_var);
-    }
 }
 
 //gets all mpd playlists
