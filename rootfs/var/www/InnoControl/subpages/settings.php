@@ -14,6 +14,17 @@ if (isset($_GET['stop_usbmount'])) {
     .settingsW {
         height: 15px;
     }
+    .settingsNF[readonly] { color: gray; }
+    .net-check { border-top: 1px solid #e4e4e4; border-bottom: 1px solid #e4e4e4; padding: 10px 0; margin: 8px 0; }
+    .net-check .mdl-button { color: #006d80; margin-left: -8px; }
+    .net-check .mdl-button[disabled] { color: #666; }
+    .net-check small { color: #52616a; font-size: 13px; overflow-wrap: anywhere; }
+    .net-check .net-row { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+                          gap: 3px 12px; padding: 9px 0; border-top: 1px solid #eee; }
+    .net-check .net-row strong { margin-right: 5px; }
+    .net-check .net-result { color: #15714d; font-size: 14px; font-weight: 500; }
+    .net-check .net-notice, .net-invalid { color: #ad361a; }
+    .net-check p { margin: 3px 0 8px; line-height: 1.45; }
 </style>
 
 <div class="mdl-grid">
@@ -26,66 +37,69 @@ if (isset($_GET['stop_usbmount'])) {
                 <h2 class="mdl-card__title-text">Netzwerk</h2>
             </div>
             <div class="mdl-card__supporting-text">
-                <ng-form name="networkForm">
+                <p ng-if="!network.ready && !network.failed" role="status">Netzwerkeinstellungen werden geladen …</p>
+                <div ng-if="network.failed" role="alert">
+                    Netzwerkeinstellungen konnten nicht geladen werden.
+                    <button type="button" class="mdl-button mdl-js-button" ng-click="getNetworkSettings()">Erneut laden</button>
+                </div>
+                <ng-form name="networkForm" ng-show="network.ready">
                     <div class="mdl-grid">
 
                         <p class="mdl-cell mdl-cell--5-col">
-                            IP Adresse Automatisch (DHCP)</p>
-                        <md-switch class="mdl-cell mdl-cell--1-col" ng-change="onChangeDHCP()" ng-true-value="'dhcp'"
+                            IP-Adresse automatisch (DHCP)</p>
+                        <md-switch class="mdl-cell mdl-cell--1-col" ng-true-value="'dhcp'"
                                    ng-false-value="''" ng-model="network.dhcp"
-                                   aria-label="Switch 2">
+                                   aria-label="DHCP verwenden">
                         </md-switch>
                         <div class="mdl-layout-spacer"></div>
                     </div>
                     <div class="mdl-grid">
-                        <p class="mdl-cell">IP Adresse</p>
+                        <p class="mdl-cell">IP-Adresse</p>
                         <md-input-container class="md-block mdl-cell settingsN">
                             <input name="ip" ng-model="network.ip" ng-pattern="ipPattern" class="settingsNF" value=""
-                                   aria-label="ip">
+                                   ng-readonly="network.dhcp === 'dhcp'" ng-required="network.dhcp !== 'dhcp'" aria-label="ip">
                         </md-input-container>
                     </div>
-                    <span ng-show="networkForm.ip.$error.pattern" style="color:red">IP Adresse ist nicht möglich!</span>
+                    <span ng-show="!network.dhcp && networkForm.ip.$invalid" class="net-invalid">Gültige IPv4-Adresse eingeben.</span>
 
 
                     <div class="mdl-grid">
                         <p class="mdl-cell ">Gateway</p>
                         <md-input-container class="md-block mdl-cell settingsN">
                             <input class="settingsNF" name="gate" ng-pattern="ipPattern" ng-model="network.gate"
-                                   aria-label="gate">
+                                   ng-readonly="network.dhcp === 'dhcp'" aria-label="gate">
                         </md-input-container>
                     </div>
-                    <span ng-show="networkForm.gate.$error.pattern"
-                          style="color:red">IP Adresse ist nicht möglich!</span>
+                    <span ng-show="!network.dhcp && networkForm.gate.$invalid" class="net-invalid">Gateway-Adresse prüfen.</span>
 
                     <div class="mdl-grid">
-                        <p class="mdl-cell ">Subnetmask</p>
+                        <p class="mdl-cell ">Subnetzmaske</p>
                         <md-input-container class="md-block mdl-cell settingsN">
                             <input class="settingsNF" name="subnetmask" ng-pattern="ipPattern" ng-model="network.subnet"
-                                   aria-label="subnet">
+                                   ng-readonly="network.dhcp === 'dhcp'" ng-required="network.dhcp !== 'dhcp'" aria-label="subnet">
                         </md-input-container>
                     </div>
-                    <span ng-show="networkForm.subnetmask.$error.pattern"
-                          style="color:red">Subnetmask ist nicht möglich!</span>
+                    <span ng-show="!network.dhcp && (networkForm.subnetmask.$invalid || invalidSubnet())"
+                          class="net-invalid">Gültige Subnetzmaske eingeben.</span>
 
                     <div class="mdl-grid">
                         <p class="mdl-cell ">DNS1-Adresse</p>
                         <md-input-container class="md-block mdl-cell settingsN">
                             <input class="settingsNF" name="dns1" ng-pattern="ipPattern" ng-model="network.dns1"
-                                   aria-label="dns1">
+                                   ng-readonly="network.dhcp === 'dhcp'" aria-label="dns1">
                         </md-input-container>
                     </div>
-                    <span ng-show="networkForm.dns1.$error.pattern"
-                          style="color:red">IP Adresse ist nicht möglich!</span>
+                    <span ng-show="!network.dhcp && networkForm.dns1.$invalid" class="net-invalid">DNS1-Adresse prüfen.</span>
 
                     <div class="mdl-grid">
                         <p class="mdl-cell ">DNS2-Adresse</p>
                         <md-input-container class="md-block mdl-cell settingsN">
                             <input class="settingsNF" name="dns2" ng-pattern="ipPattern" ng-model="network.dns2"
-                                   aria-label="dns2">
+                                   ng-readonly="network.dhcp === 'dhcp'" aria-label="dns2">
                         </md-input-container>
                     </div>
-                    <span ng-show="networkForm.dns2.$error.pattern"
-                          style="color:red">IP Adresse ist nicht möglich!</span>
+                    <span ng-show="!network.dhcp && networkForm.dns2.$invalid" class="net-invalid">DNS2-Adresse prüfen.</span>
+                    <span ng-show="!network.dhcp && duplicateDns()" class="net-invalid">DNS2 leer lassen oder eine andere Adresse wählen.</span>
 
                     <div class="mdl-grid">
                         <p class="mdl-cell">MAC-Adresse</p>
@@ -93,8 +107,31 @@ if (isset($_GET['stop_usbmount'])) {
                             <input id="mac" style="color:gray" ng-model="network.mac" readonly aria-label="mac">
                         </md-input-container>
                     </div>
+                </ng-form>
+                <section class="net-check" aria-label="Verbindungstest">
+                    <button type="button" ng-click="testConnection()"
+                            ng-disabled="connectionTest.busy || network.saving || network.test == -1"
+                            class="mdl-button mdl-js-button mdl-js-ripple-effect">Verbindung testen</button>
+                    <small ng-if="!connectionTest.busy && !connectionTest.rows">Ping vom Server · ca. 5 Sekunden</small>
+                    <div role="status" aria-live="polite">
+                        <p ng-if="connectionTest.busy">Router, Internet und DNS werden geprüft …</p>
+                        <p ng-if="connectionTest.error" class="net-notice">{{connectionTest.error}}</p>
+                        <div ng-if="connectionTest.rows">
+                            <p><small>{{connectionTest.checked}}</small></p>
+                            <div class="net-row" ng-repeat="row in connectionTest.rows">
+                                <span><strong>{{row.label}}</strong> <small>{{row.target}}</small></span>
+                                <span class="net-result" ng-class="{'net-notice': !row.ok}">{{row.text}}</span>
+                            </div>
+                            <p ng-if="connectionTest.hint">{{connectionTest.hint}}</p>
+                            <button type="button" ng-click="copyConnectionTest()" class="mdl-button mdl-js-button">Ergebnis kopieren</button>
+                            <small ng-if="connectionTest.copied">Kopiert</small>
+                            <small ng-if="connectionTest.copied === false">Bitte die Werte manuell kopieren.</small>
+                        </div>
+                    </div>
+                </section>
+                <div ng-show="network.ready">
                     <div class="mdl-card__title">
-                        <h2 class="mdl-card__title-text">Wlan-Einstellungen</h2>
+                        <h2 class="mdl-card__title-text">WLAN-Einstellungen</h2>
                     </div>
                     <div class="mdl-grid">
                       <h6 ng-if="network.wlanfailed == 'true'">
@@ -103,10 +140,10 @@ if (isset($_GET['stop_usbmount'])) {
                     </div>
                     <div class="mdl-grid">
                         <p class="mdl-cell mdl-cell--5-col">
-                            Wlan verwenden</p>
+                            WLAN verwenden</p>
                         <md-switch class="mdl-cell mdl-cell--1-col" ng-true-value="'1'"
                                    ng-false-value="'0'" ng-model="network.wlan"
-                                   aria-label="Switch 3">
+                                   aria-label="WLAN verwenden">
                         </md-switch>
                         <div class="mdl-layout-spacer"></div>
                     </div>
@@ -124,10 +161,10 @@ if (isset($_GET['stop_usbmount'])) {
                     </div>
                     <div class="mdl-grid">
                         <p class="mdl-cell">SSID</p>
-                        <md-select placeholder="{{network.ssid}}" ng-model="network.ssid"
-                                   ng-change=""
+                        <md-select placeholder="{{network.ssid}}" aria-label="WLAN auswählen" ng-model="network.ssid"
+                                   md-on-open="loadWifiList()"
                                    class="mdl-cell md-no-underline" style="color: #545454">
-                            <md-option ng-repeat="wifiname in network.wifilist track by $index" value="{{wifiname}}">{{wifiname}}</md-option>
+                            <md-option ng-repeat="wifiname in network.wifilist track by wifiname" ng-value="wifiname">{{wifiname}}</md-option>
                         </md-select>
                     </div>
                     <div class="mdl-grid">
@@ -155,14 +192,15 @@ if (isset($_GET['stop_usbmount'])) {
                         Bei bestehender Wlan-Verbindung sollte kein Wlan-Test durchgeführt werden. Dies kann
                         zu Komplikationen führen, sodass der Server nur mehr über die Backup-Adresse erreichbar ist.
                     </div>
-                </ng-form>
+                    <span ng-show="network.wlan === '1' && !network.ssid" class="net-invalid">WLAN auswählen.</span>
+                </div>
             </div>
             <div class="mdl-card__actions mdl-card--border">
-                <button ng-click="setNetworkSettings()"
+                <button ng-click="setNetworkSettings(networkForm)" ng-disabled="!canSaveNetwork(networkForm)"
                         class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">
                     Speichern
                 </button>
-                  <button ng-click="testWlan()" ng-disabled="network.test == -1 || network.wlan == '1'"
+                  <button ng-click="testWlan()" ng-disabled="!network.ready || network.saving || connectionTest.busy || network.test == -1 || network.wlan == '1'"
                           class="mdl-button mdl-button--colored mdl-js-button mdl-js-ripple-effect">
                       Wlan-Test
                   </button>

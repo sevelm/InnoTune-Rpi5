@@ -21,7 +21,8 @@
  ******************************************************************************/
 
 var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, $mdToast, $interval, $location) {
-    $scope.ipPattern = /^(?:[0-9]{1,3}\.){3}[0-9]{1,3}$/;
+    var octet = '(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])';
+    $scope.ipPattern = new RegExp('^(?:' + octet + '\\.){3}' + octet + '$');
     $scope.macPattern = /^([0-9A-Fa-f]{2}[:-]){5}([0-9A-Fa-f]{2})$/;
     $scope.mntDir = /^[a-zA-Z0-9_-]*$/;
     $scope.urlPattern = /^[^\\]*$/;
@@ -29,6 +30,7 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     $scope.admin = "admin";
     $scope.internetLost = false;
     $scope.network = {};
+    $scope.connectionTest = {};
     $scope.settings = {
         password: ''
     };
@@ -929,27 +931,23 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
         $http.get('api/helper.php?vol_mute&dev=' + $scope.formatId($scope.selectedDevice.id));
     };
 
-    /**
-     * Sets the Inputs to disabled if toggled.
-     */
-    $scope.onChangeDHCP = function () {
-        var fields, i;
+    $scope.invalidSubnet = function () {
+        var subnet = $scope.network.subnet;
+        if (!subnet || !$scope.ipPattern.test(subnet)) return false;
+        var mask = subnet.split('.').reduce(function (n, byte) { return (n << 8) | Number(byte); }, 0);
+        return (mask | (mask - 1)) !== -1;
+    };
 
-        if ($scope.network.dhcp == 'dhcp') {
-            fields = document.getElementsByClassName("settingsNF");
+    $scope.duplicateDns = function () {
+        var net = $scope.network;
+        return !!net.dns1 && net.dns1 === net.dns2;
+    };
 
-            for (i = 0; i < fields.length; i++) {
-                fields[i].readOnly = true;
-                fields[i].style.color = "gray";
-            }
-        } else {
-            fields = document.getElementsByClassName("settingsNF");
-
-            for (i = 0; i < fields.length; i++) {
-                fields[i].removeAttribute('readonly');
-                fields[i].style.color = "black";
-            }
-        }
+    $scope.canSaveNetwork = function (form) {
+        var net = $scope.network;
+        if (!net.ready || net.saving || net.test == -1 || $scope.connectionTest.busy ||
+            (net.wlan === '1' && !net.ssid)) return false;
+        return net.dhcp === 'dhcp' || (form && form.$valid && !$scope.invalidSubnet() && !$scope.duplicateDns());
     };
 
     // Section USB-Mount
@@ -988,16 +986,19 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
         });
     };
 
-    $scope.setNetworkSettings = function () {
+    $scope.setNetworkSettings = function (form) {
+        if (!$scope.canSaveNetwork(form)) return;
         //noinspection JSUnresolvedFunction,JSValidateTypes
         var confirm = $mdDialog.confirm()
             .title('Bist du sicher?')
-            .textContent('Der Server wird neugestartet.')
-            .ariaLabel('Der Server ist die Zeit nicht erreichbar!')
+            .textContent('Nach dem Speichern startet der Server neu und ist kurzzeitig nicht erreichbar.')
+            .ariaLabel('Netzwerkeinstellungen speichern und Server neu starten')
             .targetEvent()
             .ok('Ok')
             .cancel('Abbrechen');
         $mdDialog.show(confirm).then(function () {
+            if (!$scope.canSaveNetwork(form)) return;
+            $scope.network.saving = true;
             var values = {};
             angular.forEach(['dhcp', 'ip', 'subnet', 'gate', 'dns1', 'dns2', 'wlan', 'ssid', 'psk'], function (key) {
                 var value = $scope.network[key];
@@ -1007,6 +1008,7 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
                 .success(function () {
                     location.href = "scripts/reboot.php?ip=" + encodeURIComponent(values.ip) + "&dhcp=" + encodeURIComponent(values.dhcp);
                 }).error(function () {
+                    $scope.network.saving = false;
                     $mdToast.show($mdToast.simple().textContent('Netzwerkeinstellungen konnten nicht übernommen werden.'));
                 });
 
@@ -1367,17 +1369,100 @@ var ctrl = app.controller("InnoController", function ($scope, $http, $mdDialog, 
     };
 
     $scope.getNetworkSettings = function () {
+        var net = $scope.network = {ready: false, wifilist: []};
+        function failed() {
+            net.failed = true;
+        }
         $http.get('api/helper.php?shnet&format=json')
             .success(function (data) {
-                if (!data || !angular.isObject(data)) return;
-                angular.extend($scope.network, data);
-                $scope.network.wlanfailed = data.wfailed;
-                $scope.onChangeDHCP();
-            });
-        $http.get('api/helper.php?wifi&format=json')
-            .success(function (data) {
-                $scope.network.wifilist = angular.isArray(data) ? data : [];
-            });
+                if (!data || !['dhcp', 'ip', 'subnet', 'gate', 'dns1', 'dns2', 'wlan', 'ssid', 'psk'].every(
+                    function (key) { return typeof data[key] === 'string'; })) return failed();
+                angular.extend(net, data);
+                net.wlanfailed = data.wfailed;
+                if (data.ssid) net.wifilist = [data.ssid];
+                net.ready = true;
+            }).error(failed);
+    };
+
+    // Opening the network settings alone must not trigger a wireless scan.
+    $scope.loadWifiList = function () {
+        var net = $scope.network;
+        return $http.get('api/helper.php?wifi&format=json').then(function (response) {
+            var names = response.data;
+            if (!angular.isArray(names)) return;
+            net.wifilist = net.ssid ? [net.ssid].concat(names.filter(function (name) {
+                return name !== net.ssid;
+            })) : names;
+        }, function () {
+            $scope.makeToast('WLAN-Suche fehlgeschlagen.');
+        });
+    };
+
+    function testRow(label, data) {
+        var messages = {
+            no_gateway: 'Kein IPv4-Gateway gefunden',
+            timeout: 'Zeitüberschreitung',
+            error: 'Messung nicht verfügbar',
+            failed: 'Name nicht aufgelöst'
+        };
+        var text = messages[data.state];
+        if (typeof data.sent === 'number') {
+            text = data.received + '/' + data.sent + ' Antworten · ' + data.loss + ' % Verlust';
+            if (typeof data.avg === 'number') text += ' · Ø ' + String(data.avg).replace('.', ',') + '\u00a0ms';
+        } else if (data.state === 'ok') {
+            text = 'Name aufgelöst · ' + data.ms + ' ms';
+        }
+        return {label: label, target: data.target || '', ok: data.state === 'ok',
+            text: text || messages.error};
+    }
+
+    $scope.testConnection = function () {
+        if ($scope.connectionTest.busy || $scope.network.saving || $scope.network.test == -1) return;
+        var test = $scope.connectionTest = {busy: true};
+        $http.post('api/network_test.php', {}, {
+            headers: {'X-InnoTune-Action': 'network-test'}, timeout: 12000
+        }).then(function (response) {
+            var data = response.data;
+            if (!data || !data.router || !data.internet || !data.dns || !data.checked) {
+                test.error = 'Kein Ergebnis erhalten. Bitte erneut testen.';
+                return;
+            }
+            test.checked = data.checked + (data.interface ? ' · ' + data.interface : '');
+            test.rows = [testRow('Router', data.router), testRow('Internet', data.internet), testRow('DNS', data.dns)];
+            if (data.router.state === 'no_gateway') {
+                test.hint = 'Aktive Verbindung und Gateway prüfen.';
+            } else if (data.router.state !== 'ok' || data.internet.state !== 'ok') {
+                test.hint = 'Test wiederholen. Router und Internetziele können Ping-Antworten begrenzen.';
+            } else if (data.dns.state !== 'ok') {
+                test.hint = 'DNS-Einstellungen prüfen und den Test wiederholen.';
+            }
+        }, function (response) {
+            test.error = (response.data && response.data.error) ||
+                'Verbindung zu InnoControl unterbrochen. Bitte erneut testen.';
+        }).finally(function () { test.busy = false; });
+    };
+
+    $scope.copyConnectionTest = function () {
+        var test = $scope.connectionTest;
+        var output = ['InnoTune · Verbindungstest · ' + test.checked];
+        test.rows.forEach(function (row) {
+            output.push(row.label + (row.target ? ' (' + row.target + ')' : '') + ' · ' + row.text);
+        });
+        var field = document.createElement('textarea');
+        field.readOnly = true;
+        field.value = output.join('\n');
+        field.style.cssText = 'position:fixed;left:-9999px;top:0';
+        var active = document.activeElement;
+        document.body.appendChild(field);
+        try {
+            field.select();
+            test.copied = document.execCommand('copy');
+        } catch (e) {
+            test.copied = false;
+        } finally {
+            field.remove();
+            if (active) active.focus();
+        }
     };
 
     $scope.getWebinterfaceSettings = function () {

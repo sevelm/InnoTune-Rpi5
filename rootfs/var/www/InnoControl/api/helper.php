@@ -207,6 +207,28 @@ if (isset($_GET['testwlanip'])) {
 //set network settings
 if (isset($_GET['setnet'])) {
     $fields = innotuneNetworkFields(['dhcp', 'ip', 'subnet', 'gate', 'dns1', 'dns2', 'wlan', 'ssid', 'psk']);
+    // Validate before writing either network.txt or the WLAN settings.
+    if (!in_array($fields['dhcp'], ['', '0', 'false', 'manual', 'dhcp', '1', 'true', 'auto'], true)
+        || !in_array($fields['wlan'], ['0', '1'], true)
+        || ($fields['wlan'] === '1' && $fields['ssid'] === '') || strlen($fields['ssid']) > 32) {
+        http_response_code(400);
+        exit;
+    }
+    if (!in_array($fields['dhcp'], ['dhcp', '1', 'true', 'auto'], true)) {
+        foreach (['ip', 'subnet', 'gate', 'dns1', 'dns2'] as $name) {
+            $fields[$name] = trim($fields[$name]);
+            if ($fields[$name] === '' && in_array($name, ['gate', 'dns1', 'dns2'], true)) continue;
+            if (filter_var($fields[$name], FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) === false) {
+                http_response_code(400);
+                exit;
+            }
+        }
+        $mask = sprintf('%032b', ip2long($fields['subnet']));
+        if (str_contains($mask, '01') || ($fields['dns1'] !== '' && $fields['dns1'] === $fields['dns2'])) {
+            http_response_code(400);
+            exit;
+        }
+    }
     $path = '/opt/innotune/settings/network.txt';
     $lines = file($path);
     if ($lines === false) {

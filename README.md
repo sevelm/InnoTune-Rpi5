@@ -20,6 +20,12 @@ Bei einem Fehler zeigt **Hinweis zur Fernwartung** den betroffenen Schritt und e
 
 Ein Update allein aktiviert die Fernwartung nicht. Keine SD-Karte mit eingerichteter Fernwartung oder privaten Geräteschlüsseln als Auslieferungsimage verwenden.
 
+## Netzwerk prüfen
+
+Unter **Einstellungen → Netzwerk → Verbindung testen** prüft der Server die aktive Verbindung. Speichern oder Neustarten ist dafür nicht nötig. Der Test sendet jeweils zehn Pings an das IPv4-Gateway und an `8.8.8.8`. Parallel fragt er die System-Namensauflösung für `api.lms-community.org` ab. Der Test nutzt die aktuelle Route. Noch nicht gespeicherte Eingaben bleiben unberücksichtigt.
+
+**Ergebnis kopieren** übernimmt die Uhrzeit, die Schnittstelle, die Testziele und die Messwerte für den Support. Bei Aussetzern die Messung während des Problems wiederholen. Einzelne Geräte begrenzen Ping-Antworten. Die DNS-Prüfung testet die Namensauflösung des Systems, einzelne DNS-Server werden dabei nicht separat abgefragt.
+
 ## Audio und Loxone
 
 Bei Aufrufen von `/api/mpdvol.php` werden die angegebenen Zonenlautstärken vor dem Start der ausgewählten Playlist gespeichert. `id=2&v01=10&play=1` startet beispielsweise Playlist 2 mit 10 Prozent für InnoAmp 01. Nicht übergebene Lautstärken bleiben erhalten. Für getrennte Ausgänge kann der Aufruf zum Beispiel `lr05=1&v05=10&vr05=20` enthalten.

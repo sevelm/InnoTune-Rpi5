@@ -83,17 +83,21 @@ def show(field):
     if interface == 'eth0' and not address and Path('/sys/class/net/inno-rescue').exists():
         address,mask=device_ip('inno-rescue')
     connection=ethernet_connection() if interface == 'eth0' else nm('-g','GENERAL.CONNECTION','device','show',interface,check=False)
-    method=nm('-g','ipv4.method','connection','show',connection,check=False) if connection and connection!='--' else ''
+    method=nm('-g','ipv4.method','connection','show',connection) if connection and connection!='--' else ''
     dhcp='dhcp' if method=='auto' else ''
     routes=json.loads(subprocess.check_output(['ip','-j','-4','route','show','default'],text=True))
     gateway=next((x.get('gateway','') for x in routes if x.get('dev')==interface),'')
     mac=(Path('/sys/class/net')/interface/'address').read_text().strip()
     wifi_mac=Path('/sys/class/net/wlan0/address').read_text().strip() if Path('/sys/class/net/wlan0/address').exists() else ''
-    dns=nm('-g','IP4.DNS','device','show',interface,check=False).splitlines()
+    # nmcli 1.52 prints several addresses on one line separated by " | ".
+    dns=nm('-g','IP4.DNS','device','show',interface).replace('|',' ').split()
     dns=(dns+['',''])[:2]
     ssid,psk=credentials()
     values=[dhcp,address,mask,gateway,mac,*dns,'1' if interface=='wlan0' else '0',ssid,psk,'false',wifi_mac]
-    (settings/'network.txt').write_text('\n'.join(values[:7])+'\n\n')
+    snapshot=settings/'network.txt'
+    content='\n'.join(values[:7])+'\n\n'
+    if not snapshot.exists() or snapshot.read_text() != content:
+        snapshot.write_text(content)
     keys=['dhcp','ip','subnet','gate','mac','dns1','dns2','wlan','ssid','psk','wfailed','macwlan']
     if field == 'json':
         print(json.dumps(dict(zip(keys, values))))

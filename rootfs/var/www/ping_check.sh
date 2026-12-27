@@ -19,7 +19,7 @@
 ##                                Description                                 ##
 ##                                                                            ##
 ## This script checks if the board can ping 8.8.8.8 (google server) with a    ##
-## timeout of 30 seconds.                                                     ##
+## short deadline to avoid occupying a PHP worker during outages.              ##
 ## 0 = success                                                                ##
 ## 1 = failure                                                                ##
 ##                                                                            ##
@@ -28,4 +28,4 @@
 ################################################################################
 ################################################################################
 
-ping -q -c4 -w30 8.8.8.8 &>/dev/null ; echo $?
+timeout 4 ping -n -q -c4 -i 0.5 -W1 8.8.8.8 &>/dev/null ; echo $?
